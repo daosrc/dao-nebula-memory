@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dao Nebula Memory · 记忆星云</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Cdefs%3E%3CradialGradient id=%27g%27%3E%3Cstop offset=%270%27 stop-color=%27%2367e8f9%27/%3E%3Cstop offset=%271%27 stop-color=%27%23a78bfa%27/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx=%2732%27 cy=%2732%27 r=%2728%27 fill=%27%2305070f%27/%3E%3Cpath d=%27M32 8l5.6 18.4L56 32l-18.4 5.6L32 56l-5.6-18.4L8 32l18.4-5.6z%27 fill=%27url(%23g)%27/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark">✦</div>
+          <div>
+            <div class="brand-name">Dao Nebula Memory</div>
+            <div class="brand-sub">Agent 长期记忆 · 星云视图</div>
+          </div>
+        </div>
+        <nav class="tabs" id="tabs">
+          <button class="tab active" data-view="nebula">星云图</button>
+          <button class="tab" data-view="list">记忆列表</button>
+          <button class="tab" data-view="review">待审核 <span id="pending-badge" class="badge hidden">0</span></button>
+          <button class="tab" data-view="journal">整合记录</button>
+        </nav>
+        <div class="top-actions">
+          <select id="scope-select" title="作用域">
+            <option value="all">全部作用域</option>
+            <option value="project">项目库</option>
+            <option value="global">全局库</option>
+          </select>
+          <button id="btn-consolidate" class="btn primary" title="运行去重、收件箱总结、LLM 提案、画像与索引重建">✦ 整合</button>
+        </div>
+      </header>
+
+      <main>
+        <!-- 星云图 -->
+        <section id="view-nebula" class="view active">
+          <aside class="filters" id="filters">
+            <div class="filter-section">
+              <div class="filter-title">记忆类型</div>
+              <div id="kind-filters" class="filter-list"></div>
+            </div>
+            <div class="filter-section">
+              <div class="filter-title">状态</div>
+              <div id="status-filters" class="filter-list"></div>
+            </div>
+            <div class="filter-section">
+              <div class="filter-title">关系节点</div>
+              <label class="check"><input type="checkbox" id="toggle-tags" checked /> 标签星团</label>
+              <label class="check"><input type="checkbox" id="toggle-sessions" checked /> 会话轨迹</label>
+              <label class="check"><input type="checkbox" id="toggle-private" /> 显示私密条目</label>
+            </div>
+            <div class="filter-section legend">
+              <div class="filter-title">图例</div>
+              <div class="legend-row"><span class="line supersede"></span> supersede 演变链</div>
+              <div class="legend-row"><span class="line tag"></span> 共享标签</div>
+              <div class="legend-row"><span class="line session"></span> 同来源会话</div>
+              <div class="legend-row"><span class="dot-pending"></span> 待审核（脉冲环）</div>
+            </div>
+            <div class="filter-hint">滚轮缩放 · 拖拽平移<br />拖动节点 · 双击复位</div>
+          </aside>
+
+          <div class="canvas-wrap" id="canvas-wrap">
+            <canvas id="nebula-canvas"></canvas>
+            <div class="toolbar">
+              <input id="nebula-search" class="toolbar-input" placeholder="高亮搜索：标题 / 标签 / 类型…" />
+              <div class="timeline-box">
+                <span class="muted">时间回放</span>
+                <input type="range" id="timeline" min="0" max="100" value="100" />
+                <span id="timeline-label" class="timeline-label">现在</span>
+              </div>
+              <span id="stat-label" class="stat-label"></span>
+            </div>
+            <div id="tooltip" class="tooltip hidden"></div>
+            <div id="nebula-empty" class="empty hidden">
+              <div class="empty-icon">✦</div>
+              <div id="nebula-empty-text">还没有记忆。用 CLI 或 MCP 写入第一条记忆吧。</div>
+            </div>
+            <div class="zoom-hint" id="zoom-hint"></div>
+          </div>
+
+          <aside id="detail-panel" class="detail-panel">
+            <div class="detail-empty">
+              <div class="empty-icon">✧</div>
+              点击星云中的节点，查看记忆详情与演变历史。
+              <div class="muted small">节点大小 = 重要度 · 亮度/透明度 = 状态与新旧<br />粉色连线 = 新旧结论的 supersede 关系</div>
+            </div>
+          </aside>
+        </section>
+
+        <!-- 记忆列表 -->
+        <section id="view-list" class="view">
+          <div class="list-toolbar">
+            <input id="list-search" class="toolbar-input" placeholder="搜索标题、正文、标签…" />
+            <select id="list-kind"><option value="">全部类型</option></select>
+            <select id="list-status">
+              <option value="">全部状态</option>
+              <option value="active">生效</option>
+              <option value="pending_review">待审核</option>
+              <option value="superseded">已替代</option>
+              <option value="archived">已归档</option>
+            </select>
+            <label class="check"><input type="checkbox" id="list-private" /> 显示私密</label>
+            <span id="list-count" class="muted"></span>
+          </div>
+          <div id="list-items" class="list-items"></div>
+        </section>
+
+        <!-- 待审核 -->
+        <section id="view-review" class="view">
+          <div class="review-wrap">
+            <div class="review-head">
+              <h2>待审核队列</h2>
+              <p class="muted">LLM 与启发式整合只产出提案；低置信写入进入待审核。批准后才生效并写入 journal。</p>
+            </div>
+            <div id="review-proposals"></div>
+            <div id="review-records"></div>
+          </div>
+        </section>
+
+        <!-- 整合记录 -->
+        <section id="view-journal" class="view">
+          <div class="review-wrap">
+            <div class="review-head">
+              <h2>整合与操作记录</h2>
+              <p class="muted">来自各记忆库的 journal 事件（最新在前）。</p>
+            </div>
+            <div id="journal-items" class="journal-items"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast hidden"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>

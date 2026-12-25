@@ -1,0 +1,30 @@
+{
+  "name": "@dao-nebula/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "dn": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/index.js"
+  },
+  "dependencies": {
+    "@dao-nebula/core": "workspace:*",
+    "@dao-nebula/web": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "license": "MIT",
+  "description": "CLI (dn) for Dao Nebula Memory.",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

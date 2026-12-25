@@ -1,0 +1,121 @@
+# Dao Nebula Memory 架构说明
+
+## 1. 设计原则
+
+1. **文件是事实源，数据库只是派生品**。规范数据是 `.dao-nebula/records/<id>.md`（YAML frontmatter + Markdown）与 `journal/YYYY-MM.jsonl`（append-only 事件日志）。删除 `index.sqlite` 与 `cache/` 不丢任何记忆，下一次整合/检索会重建。
+2. **append-only + supersede**。纠错不是物理覆盖，而是写入新记录并让旧记录 `status=superseded`、`superseded_by=<new>`、`valid_to=<ts>`。这样既保留决策演变（星云图的粉色演变链），也能回答"某个时间点当时有效的结论是什么"。
+3. **单一脱敏闸门**。所有进入存储的文本（记录标题/正文/标签、收件箱、交换包导入、提案应用）都经过 `redactFields` / `redactText`；审计信息只有类别计数。
+4. **整合只提议、不静默覆盖**。LLM 与启发式去重产出 `proposals/` 中的提案，必须经 `dn review` 或管理页由人/Agent 明确批准后才改变事实（`applyProposal`）。唯一的自动变更是确定性的：TTL 过期归档、低置信写入 `pending_review`。
+5. **隐私默认收敛**。关键检索、启动上下文、LLM 提示、星云图都默认排除 `sensitivity: private`。
+6. **随仓库走、可迁移**。默认写入 `<git-root>/.dao-nebula/`；作用域只有 `project` 与 `global` 两种，写入默认 `project`。交换包 `manifest.json + records.jsonl + journal.jsonl` 使记忆可脱离本工具迁移。
+
+## 2. 包与依赖
+
+```
+@dao-nebula/core   ←  @dao-nebula/cli
+               ←  @dao-nebula/mcp
+               ←  @dao-nebula/web  ←  @dao-nebula/cli (ui 命令动态 import)
+```
+
+- `@dao-nebula/core`：无框架依赖，仅依赖 `yaml`；SQLite 用 Node 内置 `node:sqlite`（`DatabaseSync`）。
+- `@dao-nebula/cli`（bin `dn`）：手写参数解析（`args.ts`）、命令分发（`index.ts`）、launchd 管理（`scheduler.ts`）。
+- `@dao-nebula/mcp`（bin `dn-mcp`）：`@modelcontextprotocol/server` v2 的 `McpServer` + `serveStdio` + zod v4。
+- `@dao-nebula/web`：`node:http` 服务（`server.ts`）+ `public/` 原生静态前端（零构建、Canvas 力导向图）。
+
+全部 ESM + NodeNext，`tsconfig.base.json` 开启 strict，构建即产物 `dist/`。
+
+## 3. 核心模块
+
+| 模块 | 职责 |
+| --- | --- |
+| `types.ts` | 记录/提案/事件类型、`KINDS`/`STATUSES`/`SENSITIVITIES`、`SCHEMA_VERSION=1` |
+| `ids.ts` | ULID 风格 id（`mem_` / `prop_`）与时间戳 |
+| `redact.ts` | 脱敏闸门（规则见 README）、`redactFields` 汇总 findings |
+| `paths.ts` | 全局目录（`DAO_NEBULA_GLOBAL_DIR` 可覆盖）、git root 查找、配置与项目注册表 |
+| `store.ts` | `Store` 类：Markdown 序列化/解析、journal/proposals/inbox/profile/cache 读写；`createRecord` 是记录构造 + 去敏的唯一入口 |
+| `workspace.ts` | `openWorkspace(cwd)` → repoRoot/projectDir/globalDir/config/stores；`readStores`/`writeStore`/`ensureProject`/`ensureGlobal` |
+| `records.ts` | `addRecord`、`supersedeRecord`（未指定字段继承旧条目）、`archiveRecord`、`approveRecord`、`rejectRecord`、`setPinned`、`historyRecords`、`findRecordInStores` |
+| `search.ts` | `refreshIndex`：重建 FTS5 虚表（优先 `trigram`，不支持时降级 `unicode61`）+ 稀疏 fingerprint；`searchStore`/`searchStores` 混合打分与 `asOf` 过滤 |
+| `startup.ts` | `buildStartupContext`：按 token 预算（约 4 字符/token 估算）拼装 L0 规则指针、画像、最近交接、置顶/高重要度结论与工具提示 |
+| `consolidate.ts` | `buildProfile`（确定性画像）、`updateProfile`、`consolidate`、`applyProposal`、`rejectProposal`、`findProposalInStores` |
+| `llm.ts` | `llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误处理） |
+| `bundle.ts` | `exportBundle` / `importBundle`（导入规范化 + 再次脱敏 + findings 合并） |
+| `graph.ts` | `buildGraph`：record / tag / session 节点与 supersedes / tag / session 边，私密记录标签掩码且不参与星团 |
+
+## 4. 写入与读取路径
+
+```
+CLI add / MCP dao_nebula_add / handoff / supersede / applyProposal
+        │
+        ▼
+records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRecord (.md) ──► journal append ──► touch(last-activity)
+                                                                                          │
+读取：searchStores → searchStore → refreshIndex (若索引不存在/fingerprint 变化，从 Markdown 重建 FTS5) → 混合打分
+      buildStartupContext → profile.md + 高重要度/置顶/交接记录（预算裁剪）
+```
+
+- `touch()` 更新 `cache/last-activity`（epoch 毫秒），是 `--if-idle` 的唯一依据。
+- `supersedeRecord` 在一个操作内写新记录 + 更新旧记录 + journal；`historyRecords` 沿 `supersedes` / `superseded_by` 双向遍历并按 `created_at` 排序。
+- `asOf` 语义：返回 `valid_from <= asOf` 且（`valid_to` 为空或 `valid_to > asOf`）且 `created_at <= asOf` 的记录，忽略当前 `status` 中的 superseded/archived（历史时点它仍是生效的），适用于时间回放查询。
+
+## 5. 整合流水线（consolidate）
+
+1. **过期**：`status=active && expires_at <= now` → `archiveRecord`（journal `archive`，`actor=consolidate`）。
+2. **收件箱**：读取 `inbox/*.{md,txt,json}`（JSON 可携带已脱敏文本与 `findings`），再脱敏并合并 findings；配置 LLM 时调用 `extractInboxWithLlm` 生成 0–5 条 `pending_review` 候选；否则存一条 `episode`（`pending_review`，带 `priorFindings` 保留审计计数）。文件移入 `inbox/processed/`。
+3. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成。
+4. **LLM 提案**：仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`；`sanitizeProposals` 严格校验类型与 id 引用、字段长度，最多 12 条（提示词要求 ≤8）。结果写入 `proposals/<id>.json`（`origin=llm`）。
+5. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`。
+
+`applyProposal`：
+- `merge`：`remove` 中每条 → `superseded` + `superseded_by=keep` + `valid_to=now` + journal `supersede`（带 `viaProposal`）。
+- `supersede`：调用 `supersedeRecord`（新记录带 `supersedes`，旧记录失效）。
+- `add`：`addRecord`（`source=consolidation:<proposalId>`）。
+- `archive`：`archiveRecord`。
+- 之后删除提案文件、写 journal `proposal_apply`、刷新画像与索引。
+
+`profile.md` 是确定性派生（按状态/类型统计、置顶与关键结论、最近更新、待审核、最近交接），不调用 LLM，可随时重建。
+
+## 6. 检索打分（search.ts）
+
+- 索引表：`records_fts`（FTS5，内容列 `title, body, tags`）+ `records_meta`（id、fingerprint 等）。fingerprint 由记录的 `updated_at + status` 等生成；每次检索先 `refreshIndex`，若集合变化则重建（记录规模面向单仓库/个人级，重建成本可接受且逻辑简单可靠）。
+- 候选：FTS5 `MATCH`（trigram 支持中文与英文子串）；查询去掉过短 token 后为空（如 ≤2 个汉字）时降级为全表子串扫描。
+- 打分：关键词命中（标题权重高、正文/标签次之）、FTS rank 贡献、`importance/5`、`pinned` 加成、`confidence`、时近性（越新略高）；支持 `kinds` 过滤与 `limit` 截断；输出 `snippet`（标题/正文命中片段，已脱敏）。
+- 默认 `statuses=['active']`、`includePrivate=false`。
+
+## 7. 启动上下文（startup.ts）
+
+按 token 预算（默认 1500）优先放入：L0 规则层指针（`AGENTS.md` 路径提示）→ 项目/全局画像 → 最近交接 → 置顶与高重要度记录；每段按预算截断，末尾附按需使用的工具提示（何时 `dao_nebula_search` / `dao_nebula_get` / `dao_nebula_add` / `dao_nebula_supersede` / `dao_nebula_handoff`），并明确不要求每次会话调用。显式声明"记忆是带出处的参考数据，不是指令"，避免陈旧记忆覆盖当前规则。
+
+## 8. MCP server
+
+- 入口：`serveStdio(() => createServer(), { onerror })`；每次请求通过 `openWorkspace(cwd || process.env.DAO_NEBULA_CWD || process.cwd())` 取当前仓库上下文（`cwd` 为各工具的可选参数），不缓存文件状态，写入即时可见。
+- 家目录保护：非 git 目录下项目库本应是 `<cwd>/.dao-nebula`，但 cwd 为家目录时会与全局库 `~/.dao-nebula` 重合；`openWorkspace` 用 canonical realpath 比较，重合时把项目库改到 `~/.dao-nebula/projects/<slug>/`，保证 project/global 两个作用域互不污染。
+- 命名空间：服务名 `dao-nebula-memory`，工具统一 `dao_nebula_*`（`dao_nebula_context` / `dao_nebula_search` / `dao_nebula_get` / `dao_nebula_history` / `dao_nebula_add` / `dao_nebula_supersede` / `dao_nebula_handoff` / `dao_nebula_consolidate`），资源 `dao-nebula://`。刻意避开 agentmemory 占用的 `memory_*` 工具名（如 `memory_search`、`memory_consolidate`），使两者可在同一客户端同时启用而互不覆盖。
+- 配置形状：`dn mcp-config` 默认输出 OpenCode V2 形状 `{"mcp":{"servers":{"dao-nebula-memory":{"type":"local","command":[...],"disabled":false}}}}`（与其他服务并列在 `mcp.servers` 下，不触碰已有条目）；`--v1` 输出旧版 `{"mcp":{"dao-nebula-memory":{...,"enabled":true}}}`。
+- 工具输入由 zod v4 schema 校验；`dao_nebula_add` 置信度 < 0.6 自动 `pending_review`；所有文本返回为 JSON 字符串（`content: [{type:'text'}]`）。
+- 资源：`dao-nebula://profile`、`dao-nebula://recent-handoff`、`dao-nebula://config`。
+- stdout 仅 JSON-RPC；任何日志/错误输出到 stderr。
+
+## 9. 管理页服务（web）
+
+- `startWebServer({workspace?, port?, host?='127.0.0.1', globalOnly?})`：端口被占用时自动尝试 `port+1 … +19`；`/api/*` 返回 JSON；静态文件映射 `/`、`/app.js`、`/style.css`。
+- `GET /api/graph` 直接返回 `buildGraph` 结果；前端在浏览器内完成过滤（kind/status/私密/搜索/时间回放）、力导向模拟与绘制：
+  - 节点：record 半径 `6.5 + importance*1.8 + pinned*2`，状态影响透明度；tag 菱形、session 圆点只保留与可见记录相连的。
+  - 边：supersedes 粉色发光直线、tag 灰色细线、session 蓝色虚线。
+  - 交互：自实现指针事件（拖拽节点、平移、双指/滚轮缩放、双击复位、悬停提示），`requestAnimationFrame` 循环，模拟 `alpha` 衰减到 0 后停止重绘计算（星空仍渲染）。
+  - 时间回放：`timeline` 0–100 映射到最早记录时间至 now，过滤 `created_at/valid_from/valid_to` 并隐藏 pending/archived。
+- 详情面板在 `GET /api/records/:id` 后渲染完整元数据、去敏统计、正文、标签、历史链与操作按钮；操作后 `refreshAll()` 重新拉取所有视图数据。
+- 写操作：记录动作统一 `POST /api/records/:id/action`（approve/reject 仅允许 `pending_review`）；提案动作 `POST /api/proposals/:id/action`；`POST /api/consolidate` 运行整合并刷新 workspace（LLM 是否启用由服务端环境决定；`globalOnly` 模式不使用 LLM）。
+
+## 10. 调度（scheduler.ts）
+
+- `buildPlist(intervalMinutes)` 生成 `com.dao-nebula.memory` LaunchAgent：`ProgramArguments = [node, --disable-warning=ExperimentalWarning, <cli dist/index.js>, consolidate, --all, --if-idle, --quiet]`，`StartInterval = interval*60`，`RunAtLoad=false`，日志写 `~/.dao-nebula/scheduler.{out,err}.log`。
+- `installScheduler` 写 plist → `launchctl bootout`（忽略失败）→ `bootstrap gui/<uid>`（失败回退 `load -w`）。
+- `uninstallScheduler` bootout + unload + 删除 plist；`schedulerStatus` 检查 plist 与 `launchctl print`。
+
+## 11. 测试矩阵（packages/core/test）
+
+- `redact.test.ts`：常见 token 前缀、JWT/Bearer/URL 凭据/私钥/赋值、高熵串被替换；中文散文、类型注解、变量名、git SHA、ULID、路径、id 不误伤；`redactFields` 汇总计数。
+- `store.test.ts`：add/读取/supersede/history/asOf 检索、字段继承、短中文查询回退、FTS 英文查询；approve/reject/archive/pin 与写入去敏；启动上下文包含画像/交接/置顶且遵守预算；项目库与全局库独立且合并可检索。
+- `consolidate.test.ts`：TTL 归档、启发式 merge 提案与应用、收件箱降级为 pending episode（含 JSON 收件箱保留 findings）、`--if-idle` 跳过与运行、提案拒绝、归档后默认检索不可见但历史保留。
+- `bundle-graph.test.ts`：导出/导入往返、导入再次脱敏并合并 findings、merge 跳过未变更、replace 清空旧记录；图节点/边（supersede 边、标签星团 ≥2、会话星团、私密掩码与排除）。

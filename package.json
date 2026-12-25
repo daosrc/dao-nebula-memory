@@ -1,0 +1,25 @@
+{
+  "name": "dao-nebula-memory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dao Nebula Memory: portable, file-first long-term memory for coding agents (CLI + MCP + management UI).",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @dao-nebula/core test",
+    "dn": "node --disable-warning=ExperimentalWarning packages/cli/dist/index.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "packageManager": "pnpm@11.28.5",
+  "license": "MIT",
+  "keywords": [
+    "agent-memory",
+    "mcp",
+    "coding-agents",
+    "sqlite-fts5",
+    "nebula",
+    "cli"
+  ]
+}

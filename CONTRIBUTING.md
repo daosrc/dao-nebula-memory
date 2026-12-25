@@ -1,0 +1,32 @@
+# 参与贡献
+
+欢迎提交 issue 或 PR。提交前请先确认：
+
+## 开发环境
+
+- Node.js ≥ 22.5（项目使用内置 `node:sqlite` 与 FTS5）
+- pnpm（见 `package.json` 的 `packageManager`）
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+```
+
+`pnpm install` 首次出现 `Ignored build scripts: esbuild` 提示时可忽略，或运行 `pnpm approve-builds`。
+
+## 约定
+
+- **任何写入路径都要经过脱敏闸门**（`packages/core/src/redact.ts`）。新增写入口（CLI / MCP / 导入 / 收件箱 / 整合）必须复用 `redactText` / `redactFields`，不要绕过。
+- **不物理覆盖历史**：结论替换使用 `supersede` 链，不删除旧记录。
+- **LLM 与启发式整合只提案，不静默应用**；自动变更仅限确定性的 TTL 归档与低置信待审。
+- **隐私默认收敛**：`sensitivity: private` 的记录默认不进入检索、上下文、LLM 提示和星云图。
+- **命名空间**：MCP 工具统一 `dao_nebula_*`，资源 `dao-nebula://`，避免与 `memory_*` 等其他 MCP 冲突。
+- **按需调用**：不要在工具描述、提示词或文档中要求每次会话强制加载记忆。
+- 新增行为请补充 `packages/core/test/*.test.ts` 中的测试。
+
+## 提交 PR
+
+1. 保持改动聚焦，说明动机和影响。
+2. 确保 `pnpm build && pnpm test` 通过。
+3. 不要在 issue / PR / 测试数据中粘贴真实的密钥或 token。

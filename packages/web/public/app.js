@@ -21,7 +21,7 @@
   };
 
   const state = {
-    scope: 'all',
+    store: null,
     view: 'nebula',
     overview: null,
     graph: null,
@@ -1114,16 +1114,54 @@
   // ---------------------------------------------------------------------------
   // Refresh + events
   // ---------------------------------------------------------------------------
+  function renderStoreSelect(overview) {
+    const select = $('#scope-select');
+    const catalog = Array.isArray(overview.catalog) ? overview.catalog : [];
+    const totalRecords = catalog.filter((e) => e.exists).reduce((n, e) => n + Number(e.records || 0), 0);
+    const options = [
+      { value: 'all', label: `全部记忆库（${totalRecords} 条）`, title: '当前项目 + 所有已登记项目 + 全局库' },
+    ];
+    for (const entry of catalog) {
+      const prefix =
+        entry.kind === 'global'
+          ? '全局库'
+          : entry.current
+            ? `当前项目 · ${entry.name}`
+            : `项目 · ${entry.name}`;
+      const count = entry.exists ? `${entry.records} 条` : '无记忆';
+      const pathPart = entry.path ? ` — ${entry.path}` : '';
+      options.push({
+        value: entry.key,
+        label: `${prefix}（${count}）${pathPart}`,
+        title: `${entry.dir}${entry.kind === 'global' ? ' · 全局库' : ' · 项目库'}`,
+      });
+    }
+    select.innerHTML = '';
+    for (const opt of options) {
+      const el = document.createElement('option');
+      el.value = opt.value;
+      el.textContent = opt.label;
+      el.title = opt.title;
+      select.appendChild(el);
+    }
+    const keys = new Set(options.map((o) => o.value));
+    if (!state.store || !keys.has(state.store)) {
+      state.store = overview.defaultStore && keys.has(overview.defaultStore) ? overview.defaultStore : 'all';
+    }
+    select.value = state.store;
+  }
+
   async function refreshAll() {
-    const scope = state.scope;
-    const [overview, graph, records, proposals, journal] = await Promise.all([
-      api('/api/overview'),
-      api(`/api/graph?scope=${scope}`),
-      api(`/api/records?scope=${scope}&includePrivate=1`),
-      api(`/api/proposals?scope=${scope}`),
-      api(`/api/journal?scope=${scope}&limit=80`),
-    ]);
+    const overview = await api('/api/overview');
     state.overview = overview;
+    renderStoreSelect(overview);
+    const storeQuery = encodeURIComponent(state.store);
+    const [graph, records, proposals, journal] = await Promise.all([
+      api(`/api/graph?store=${storeQuery}`),
+      api(`/api/records?store=${storeQuery}&includePrivate=1`),
+      api(`/api/proposals?store=${storeQuery}`),
+      api(`/api/journal?store=${storeQuery}&limit=80`),
+    ]);
     state.graph = graph;
     state.records = records.items || [];
     state.proposals = proposals.items || [];
@@ -1135,12 +1173,6 @@
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
-    }
-    const scopeHint = $('#scope-select');
-    const opts = Array.from(scopeHint.options);
-    for (const opt of opts) {
-      if (opt.value === 'project') opt.textContent = `项目库${overview.workspace.projectExists ? '' : '（未初始化）'}`;
-      if (opt.value === 'global') opt.textContent = `全局库${overview.workspace.globalExists ? '' : '（未初始化）'}`;
     }
     rebuildGraphModel();
     if (state.view === 'list') renderList();
@@ -1173,7 +1205,7 @@
     const original = btn.textContent;
     btn.textContent = '整合中…';
     try {
-      const report = await api(`/api/consolidate?scope=${state.scope}`, { method: 'POST' });
+      const report = await api(`/api/consolidate?store=${encodeURIComponent(state.store)}`, { method: 'POST' });
       const lines = (report.stores || []).map((s) =>
         s.ran
           ? `${s.name}: 新提案/待审 ${s.proposed.length} · 收件箱 ${s.inboxProcessed} · 过期 ${s.expired.length} · 画像${s.profileUpdated ? '更新' : '不变'}`
@@ -1198,7 +1230,7 @@
       if (tab) switchView(tab.dataset.view);
     });
     $('#scope-select').addEventListener('change', async (e) => {
-      state.scope = e.target.value;
+      state.store = e.target.value;
       clearDetail();
       try {
         await refreshAll();

@@ -83,7 +83,7 @@ const HELP = `dn — Dao Nebula Memory CLI (v${VERSION})
 迁移与界面:
   export -o <dir>                         导出标准交换包（manifest/records/journal）
   import <dir> [--mode merge|replace]     导入交换包（再次去敏）
-  ui [--port 4173] [--open]               启动管理页（星云图 / 列表 / 审核 / 时间回放）
+  ui [--port 4173] [--no-open] [--global] 启动管理页并默认打开链接（当前位置有记忆看当前项目，否则默认全局；可切换任意已登记项目）
   mcp-config [--v1] [--quiet]             打印 MCP 配置片段（默认 OpenCode V2 的 mcp.servers 形状）
   scheduler install|uninstall|status      闲时自动整合的 launchd 定时任务
   config [set <key> <value>]              查看/设置 idleMinutes 等配置
@@ -855,13 +855,18 @@ async function main(): Promise<void> {
       const port = intFlag(parsed.flags, 'port') ?? 4173;
       const globalOnly = bool(parsed.flags, 'global');
       const server = await startWebServer({ workspace: ws, port, globalOnly });
+      const shouldOpen = !bool(parsed.flags, 'no-open');
       out(`Dao Nebula Memory 管理页: ${server.url}`);
-      out(`作用域: 项目库 ${ws.projectStore.exists ? ws.projectDir : '(首次写入时自动创建)'} · 全局库 ${ws.globalStore.exists ? ws.globalDir : '(首次写入时自动创建)'}`);
-      out('按 Ctrl+C 停止。');
-      if (bool(parsed.flags, 'open')) {
+      out(`作用域: 当前项目库 ${ws.projectDir} · 全局库 ${ws.globalDir} · 其他项目可在页面顶部切换`);
+      out(shouldOpen ? '已默认在浏览器打开链接（加 --no-open 可禁用）。按 Ctrl+C 停止。' : '按 Ctrl+C 停止。');
+      if (shouldOpen) {
         const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
         const args = process.platform === 'win32' ? ['/c', 'start', '', server.url] : [server.url];
-        spawn(opener, args, { detached: true, stdio: 'ignore' }).unref();
+        const child = spawn(opener, args, { detached: true, stdio: 'ignore' });
+        child.on('error', () => {
+          // 浏览器打开失败时仍保留终端里的链接
+        });
+        child.unref();
       }
       return;
     }

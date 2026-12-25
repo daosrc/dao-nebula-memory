@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -13,14 +14,14 @@ import {
   historyRecords,
   llmConfigFromEnv,
   openWorkspace,
-  readStores,
+  readRegistry,
   rejectProposal,
   rejectRecord,
   setPinned,
+  storeFor,
   type MemoryRecord,
   type NebulaWorkspace,
   type Store,
-  type StoreSelector,
 } from '@dao-nebula/core';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -43,15 +44,86 @@ interface Ctx {
   globalOnly: boolean;
 }
 
-function storesFor(ctx: Ctx, scope: StoreSelector): Store[] {
-  if (ctx.globalOnly) return ctx.ws.globalStore.exists ? [ctx.ws.globalStore] : [];
-  return readStores(ctx.ws, scope);
+interface StoreEntry {
+  key: string;
+  store: Store;
+  kind: 'project' | 'global';
+  current: boolean;
 }
 
-function scopeParam(url: URL): StoreSelector {
-  const s = url.searchParams.get('scope');
-  if (s === 'project' || s === 'global') return s;
-  return 'all';
+function canonicalDir(dir: string): string {
+  const abs = path.resolve(dir);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+/** 当前项目 + 已登记且存在的其他项目 + 全局库（按目录去重）。 */
+function knownStoreEntries(ctx: Ctx): StoreEntry[] {
+  if (ctx.globalOnly) {
+    return [{ key: 'global', store: ctx.ws.globalStore, kind: 'global', current: false }];
+  }
+  const out: StoreEntry[] = [];
+  const seen = new Set<string>();
+  const add = (entry: StoreEntry): void => {
+    const dirKey = canonicalDir(entry.store.dir);
+    if (seen.has(dirKey)) return;
+    seen.add(dirKey);
+    out.push(entry);
+  };
+  add({ key: 'project', store: ctx.ws.projectStore, kind: 'project', current: true });
+  for (const reg of readRegistry()) {
+    const dir = path.join(reg.path, '.dao-nebula');
+    const store = storeFor(dir, 'project');
+    if (!store.exists) continue;
+    add({ key: `project:${dir}`, store, kind: 'project', current: false });
+  }
+  add({ key: 'global', store: ctx.ws.globalStore, kind: 'global', current: false });
+  return out;
+}
+
+function selectionParam(url: URL): string | null {
+  const store = url.searchParams.get('store');
+  if (store) return store;
+  const scope = url.searchParams.get('scope');
+  if (scope === 'project' || scope === 'global' || scope === 'all') return scope;
+  return null;
+}
+
+function storesForSelection(ctx: Ctx, selection: string | null): Store[] {
+  const entries = knownStoreEntries(ctx);
+  if (!selection || selection === 'all') return entries.filter((e) => e.store.exists).map((e) => e.store);
+  const hit = entries.find((e) => e.key === selection);
+  return hit && hit.store.exists ? [hit.store] : [];
+}
+
+function selectedStores(ctx: Ctx, url: URL): Store[] {
+  return storesForSelection(ctx, selectionParam(url));
+}
+
+function allExistingStores(ctx: Ctx): Store[] {
+  return knownStoreEntries(ctx)
+    .filter((e) => e.store.exists)
+    .map((e) => e.store);
+}
+
+/** 默认视图：启动目录的当前项目有记忆则用项目库，否则回落到全局库。 */
+function defaultStoreKey(entries: StoreEntry[]): string {
+  const project = entries.find((e) => e.key === 'project');
+  if (project && project.store.exists && project.store.listRecords().length > 0) return 'project';
+  if (entries.some((e) => e.key === 'global')) return 'global';
+  return project ? 'project' : 'all';
+}
+
+function displayPath(dir: string, kind: 'project' | 'global'): string {
+  const home = os.homedir();
+  let p = dir;
+  if (kind === 'project' && path.basename(dir) === '.dao-nebula') p = path.dirname(dir);
+  if (p === home) return '~';
+  if (p.startsWith(home + path.sep)) return `~${p.slice(home.length)}`;
+  return p;
 }
 
 function json(res: http.ServerResponse, status: number, body: unknown): void {
@@ -105,19 +177,32 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   const p = url.pathname;
 
   if (method === 'GET' && p === '/api/overview') {
-    const stores = storesFor(ctx, 'all');
-    let total = 0;
-    let pendingRecords = 0;
-    let pendingProposals = 0;
-    for (const s of stores) {
-      const recs = s.listRecords();
-      total += recs.length;
-      pendingRecords += recs.filter((r) => r.status === 'pending_review').length;
-      pendingProposals += s.listProposals().length;
-    }
+    const entries = knownStoreEntries(ctx);
+    const catalog = entries.map((e) => {
+      const exists = e.store.exists;
+      const recs = exists ? e.store.listRecords() : [];
+      return {
+        key: e.key,
+        name: e.store.name,
+        kind: e.kind,
+        current: e.current,
+        dir: e.store.dir,
+        path: displayPath(e.store.dir, e.kind),
+        scope: e.store.scopeDefault,
+        exists,
+        records: recs.length,
+        pendingRecords: recs.filter((r) => r.status === 'pending_review').length,
+        proposals: exists ? e.store.listProposals().length : 0,
+      };
+    });
+    const existing = catalog.filter((e) => e.exists);
+    const total = existing.reduce((n, e) => n + e.records, 0);
+    const pendingRecords = existing.reduce((n, e) => n + e.pendingRecords, 0);
+    const pendingProposals = existing.reduce((n, e) => n + e.proposals, 0);
     json(res, 200, {
       version: '0.1.0',
       workspace: {
+        cwd: ctx.ws.cwd,
         repoRoot: ctx.ws.repoRoot,
         projectDir: ctx.ws.projectDir,
         globalDir: ctx.ws.globalDir,
@@ -125,36 +210,37 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
         globalExists: ctx.ws.globalStore.exists,
         globalOnly: ctx.globalOnly,
       },
+      defaultStore: defaultStoreKey(entries),
       counts: { records: total, pendingRecords, pendingProposals },
       llmConfigured: Boolean(llmConfigFromEnv()),
       config: ctx.ws.config,
-      stores: stores.map((s) => ({
-        name: s.name,
-        dir: s.dir,
-        scope: s.scopeDefault,
-        records: s.listRecords().length,
-        proposals: s.listProposals().length,
+      stores: existing.map((e) => ({
+        name: e.name,
+        dir: e.dir,
+        scope: e.scope,
+        records: e.records,
+        proposals: e.proposals,
       })),
+      catalog,
     });
     return true;
   }
 
   if (method === 'GET' && p === '/api/graph') {
-    const stores = storesFor(ctx, scopeParam(url));
+    const stores = selectedStores(ctx, url);
     const graph = buildGraph(stores);
     json(res, 200, { ...graph, llmConfigured: Boolean(llmConfigFromEnv()) });
     return true;
   }
 
   if (method === 'GET' && p === '/api/records') {
-    const scope = scopeParam(url);
     const kind = url.searchParams.get('kind') || '';
     const status = url.searchParams.get('status') || '';
     const query = (url.searchParams.get('query') || '').trim().toLowerCase();
     const includePrivate = url.searchParams.get('includePrivate') === '1';
     const limit = Math.min(500, Number(url.searchParams.get('limit') || 200));
     const out: Record<string, unknown>[] = [];
-    for (const s of storesFor(ctx, scope)) {
+    for (const s of selectedStores(ctx, url)) {
       for (const r of s.listRecords()) {
         if (!includePrivate && r.sensitivity === 'private') continue;
         if (kind && r.kind !== kind) continue;
@@ -175,7 +261,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   if (recMatch) {
     const id = decodeURIComponent(recMatch[1]!);
     const action = recMatch[2];
-    const stores = storesFor(ctx, 'all');
+    const stores = allExistingStores(ctx);
     const found = findRecordInStores(stores, id);
     if (!found) {
       json(res, 404, { error: `未找到记忆 ${id}` });
@@ -217,7 +303,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
 
   if (method === 'GET' && p === '/api/proposals') {
     const out: Record<string, unknown>[] = [];
-    for (const s of storesFor(ctx, scopeParam(url))) {
+    for (const s of selectedStores(ctx, url)) {
       for (const prop of s.listProposals()) out.push({ ...prop, store: s.name });
     }
     json(res, 200, { items: out });
@@ -227,7 +313,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   const propMatch = p.match(/^\/api\/proposals\/([^/]+)\/action$/);
   if (propMatch && method === 'POST') {
     const id = decodeURIComponent(propMatch[1]!);
-    const stores = storesFor(ctx, 'all');
+    const stores = allExistingStores(ctx);
     const found = findProposalInStores(stores, id);
     if (!found) {
       json(res, 404, { error: `未找到提案 ${id}` });
@@ -248,9 +334,15 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   }
 
   if (method === 'POST' && p === '/api/consolidate') {
-    const stores = storesFor(ctx, scopeParam(url));
+    const stores = selectedStores(ctx, url);
     if (!stores.length) {
-      json(res, 200, { ran: false, at: new Date().toISOString(), llmUsed: false, stores: [], errors: ['尚未初始化任何记忆库'] });
+      json(res, 200, {
+        ran: false,
+        at: new Date().toISOString(),
+        llmUsed: false,
+        stores: [],
+        errors: ['所选记忆库尚未创建（首次写入时自动创建）'],
+      });
       return true;
     }
     const report = await consolidate(ctx.ws, { stores, actor: 'web', useLlm: !ctx.globalOnly });
@@ -263,7 +355,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   if (method === 'GET' && p === '/api/journal') {
     const limit = Math.min(200, Number(url.searchParams.get('limit') || 50));
     const all: (Record<string, unknown> & { store: string })[] = [];
-    for (const s of storesFor(ctx, scopeParam(url))) {
+    for (const s of selectedStores(ctx, url)) {
       for (const e of s.readJournal(limit)) all.push({ ...e, store: s.name });
     }
     all.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));

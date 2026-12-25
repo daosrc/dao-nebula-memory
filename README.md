@@ -32,7 +32,7 @@ dn add "登录态改用 httpOnly cookie，有效期 7 天。" --kind decision --
 dn search "登录态"
 dn context                                # 按需查看上下文包
 dn plugin install                         # 可选：启用 OpenCode 自动记忆插件（重启 OpenCode 后生效）
-dn ui --open                              # 按需打开星云图管理页 http://127.0.0.1:4173（不随插件/服务自动启动）
+dn ui                                     # 按需启动并在浏览器打开星云图管理页 http://127.0.0.1:4173（不随插件/服务自动启动）
 ```
 
 让 `dn` 在任意目录可用（二选一）：
@@ -146,10 +146,16 @@ dn recall "之前登录态用什么方案" --json
 管理页**默认不启动**，也不会随插件、MCP server 或闲时任务运行；只有执行 `dn ui` 时才临时启动本地 HTTP 服务（仅监听 `127.0.0.1`），`Ctrl+C` 即停止并释放端口。
 
 ```bash
-dn ui                 # http://127.0.0.1:4173 （只监听 127.0.0.1，端口冲突自动顺延）
-dn ui --port 8080 --open
+dn ui                 # 启动并默认打开浏览器 http://127.0.0.1:4173（只监听 127.0.0.1，端口冲突自动顺延）
+dn ui --port 8080
+dn ui --no-open       # 只打印链接，不自动打开浏览器
 dn ui --global        # 只看全局库
 ```
+
+默认视图与跨项目浏览：
+
+- **默认跟启动目录走**：在某个项目目录执行 `dn ui`，默认浏览该项目的记忆；如果当前项目还没有记忆（未创建或 0 条），默认回落到全局库。
+- **任意位置可查其他项目**：页面顶部的记忆库下拉会列出当前项目、`~/.dao-nebula/projects.json` 中已登记且存在的其他项目、全局库，以及“全部记忆库”聚合视图；不管从哪个目录启动 `dn ui` 都可以直接切换查看其他项目的记忆。
 
 零前端构建：`node:http` 本地服务 + `packages/web/public/` 原生静态资源 + Canvas 力导向图。
 
@@ -164,17 +170,19 @@ dn ui --global        # 只看全局库
 管理页 API（均为 JSON，仅本机）：
 
 ```
-GET  /api/overview
-GET  /api/graph?scope=project|global|all
-GET  /api/records?query=&kind=&status=&scope=&includePrivate=1&limit=
-GET  /api/records/:id                     # 记录 + 历史链
+GET  /api/overview                        # 工作区、defaultStore 与 catalog（当前项目 / 其他已登记项目 / 全局库）
+GET  /api/graph?store=project|global|all|project:<dir>
+GET  /api/records?query=&kind=&status=&store=&includePrivate=1&limit=
+GET  /api/records/:id                     # 记录 + 历史链（自动在所有已知记忆库中查找）
 GET  /api/records/:id/history
 POST /api/records/:id/action              # {action: approve|reject|archive|pin|unpin}
-GET  /api/proposals?scope=
+GET  /api/proposals?store=
 POST /api/proposals/:id/action            # {action: approve|reject, reason?}
-POST /api/consolidate?scope=              # 立即整合
-GET  /api/journal?scope=&limit=
+POST /api/consolidate?store=              # 立即整合所选记忆库
+GET  /api/journal?store=&limit=
 ```
+
+旧参数 `scope=project|global|all` 仍兼容；`store=project` 指当前项目库，`store=global` 指全局库，其他已登记项目使用 `store=project:<repo>/.dao-nebula`（值经过 URL 编码）。
 
 ## CLI 命令速查
 
@@ -203,7 +211,7 @@ dn redact check <text...> [--stdin]       # 只输出命中类型计数与脱敏
 dn profile [--scope all|project|global]   # 查看记忆画像（profile.md 派生视图）
 dn config [set idleMinutes 10 | autoArchiveDays N]
 dn status [--json]
-dn ui [--port 4173] [--open] [--global]
+dn ui [--port 4173] [--no-open] [--global]  # 默认打开浏览器链接；--no-open 只打印地址
 dn mcp-config [--quiet]
 dn scheduler install [--interval 15] [--idle 10] / uninstall / status
 ```

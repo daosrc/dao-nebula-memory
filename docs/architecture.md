@@ -99,7 +99,9 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 
 ## 9. 管理页服务（web）
 
-- `startWebServer({workspace?, port?, host?='127.0.0.1', globalOnly?})`：端口被占用时自动尝试 `port+1 … +19`；`/api/*` 返回 JSON；静态文件映射 `/`、`/app.js`、`/style.css`。
+- `startWebServer({workspace?, port?, host?='127.0.0.1', globalOnly?})`：端口被占用时自动尝试 `port+1 … +19`；`/api/*` 返回 JSON；静态文件映射 `/`、`/app.js`、`/style.css`。`dn ui` 启动后默认调用系统 opener 打开链接（`--no-open` 禁用）。
+- 记忆库目录（catalog）：当前项目库（`store=project`）+ `~/.dao-nebula/projects.json` 中已登记且存在的其他项目（`store=project:<abs store dir>`）+ 全局库（`store=global`），按目录去重；`store=all` 聚合全部已有库。`/api/overview` 返回 `catalog` 与 `defaultStore`：当前项目库有记录则默认项目库，否则默认全局库。旧 `scope=project|global|all` 参数继续兼容。
+- 页面顶部下拉可在任意位置切换当前项目、其他已登记项目、全局库或全部记忆库；切换后 graph / records / proposals / journal / consolidate 都按所选 `store` 请求。
 - `GET /api/graph` 直接返回 `buildGraph` 结果；前端在浏览器内完成过滤（kind/status/私密/搜索/时间回放）、力导向模拟与绘制：
   - 节点：record 半径 `6.5 + importance*1.8 + pinned*2`，状态影响透明度；tag 菱形、session 圆点只保留与可见记录相连的。
   - 边：supersedes 粉色发光直线、tag 灰色细线、session 蓝色虚线。

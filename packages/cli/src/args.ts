@@ -7,6 +7,7 @@ const BOOLEAN_FLAGS = new Set([
   'auto',
   'quiet',
   'open',
+  'no-open',
   'include-private',
   'force',
   'all',

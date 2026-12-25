@@ -159,6 +159,7 @@ select {
   border-radius: 8px;
   padding: 6px 8px;
   outline: none;
+  max-width: min(48vw, 480px);
 }
 
 select:focus,

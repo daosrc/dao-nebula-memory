@@ -41,6 +41,7 @@
 | `llm.ts` | `llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误处理） |
 | `bundle.ts` | `exportBundle` / `importBundle`（导入规范化 + 再次脱敏 + findings 合并） |
 | `graph.ts` | `buildGraph`：record / tag / session 节点与 supersedes / tag / session 边，私密记录标签掩码且不参与星团 |
+| `auto.ts` | `extractExplicitMemories`（持久线索规则抽取）、`captureSession`（显式记忆去重 + 单会话摘要 supersede）、`recallMemory`/`recallFromWorkspace`（本地打分 + token 预算召回） |
 
 ## 4. 写入与读取路径
 
@@ -113,9 +114,28 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 - `installScheduler` 写 plist → `launchctl bootout`（忽略失败）→ `bootstrap gui/<uid>`（失败回退 `load -w`）。
 - `uninstallScheduler` bootout + unload + 删除 plist；`schedulerStatus` 检查 plist 与 `launchctl print`。
 
-## 11. 测试矩阵（packages/core/test）
+## 11. 自动记忆（auto.ts + OpenCode 插件）
+
+```
+OpenCode 会话事件
+  prompt ──► 插件收集用户文本 ──► dn recall（本地 FTS/规则，无 LLM）─► pendingRecall
+  context（仅当 pendingRecall 存在）──► system context 追加 ≤budget tokens、≤limit 条，注入后清空并记录已注入 id
+  idle / compacted / deleted ──► 插件把最近 6 条用户消息 + 5 条助手文本 JSON 经 stdin 交给 dn capture
+       ├─ extractExplicitMemories：只匹配持久线索（记住/以后都/约定/决定/remember/from now on/...），跳过问句
+       ├─ 去重按已脱敏的 kind+标题 与正文规范化；新记录 kind 推断、tags=['auto']、confidence=0.68
+       ├─ 会话摘要：source.ref=<sessionId>#digest；同会话已有 active 摘要则 supersedeRecord，否则 addRecord
+       └─ 有变化时 updateProfile + refreshIndex
+  捕获有变化且超过冷却（默认 5 分钟）──► dn consolidate --no-llm --quiet --scope project
+```
+
+- 插件不调用 LLM、不启动 UI/HTTP 服务；管理页只在 `dn ui` 时启动。
+- 插件源码位于 `packages/cli/plugins/opencode/dao-nebula-memory/index.ts`；`dn plugin install` 软链到 `~/.config/opencode/plugins/dao-nebula-memory`、把 `./plugins/dao-nebula-memory` 追加到 `~/.config/opencode/opencode.json` 的 `plugins`，并把本机 node/CLI 入口写入 `~/.dao-nebula/opencode-plugin.json`。
+- `recallMemory`：prompt 切成英文词（去停用词）+ 中文 2/3-gram（去通用停用词），匹配 active 且非 private 记录：标题 +3、标签 +1.5、正文命中 +1（第二次 +0.5），长英文词/中文三字词略加权；阈值 3.0（带"之前/上次/记得/recall"等回忆线索时 2.5）；再乘重要度/置顶/时近系数排序，截断到 token 预算（默认 240，最小 60）。无命中返回空字符串，不产生注入。
+
+## 12. 测试矩阵（packages/core/test）
 
 - `redact.test.ts`：常见 token 前缀、JWT/Bearer/URL 凭据/私钥/赋值、高熵串被替换；中文散文、类型注解、变量名、git SHA、ULID、路径、id 不误伤；`redactFields` 汇总计数。
 - `store.test.ts`：add/读取/supersede/history/asOf 检索、字段继承、短中文查询回退、FTS 英文查询；approve/reject/archive/pin 与写入去敏；启动上下文包含画像/交接/置顶且遵守预算；项目库与全局库独立且合并可检索。
 - `consolidate.test.ts`：TTL 归档、启发式 merge 提案与应用、收件箱降级为 pending episode（含 JSON 收件箱保留 findings）、`--if-idle` 跳过与运行、提案拒绝、归档后默认检索不可见但历史保留。
 - `bundle-graph.test.ts`：导出/导入往返、导入再次脱敏并合并 findings、merge 跳过未变更、replace 清空旧记录；图节点/边（supersede 边、标签星团 ≥2、会话星团、私密掩码与排除）。
+- `auto.test.ts`：显式线索抽取（跳过问句/普通任务指令）、会话捕获（脱敏、去重、摘要 supersede 链、空会话跳过）、本地召回（相关命中、私密/已取代/归档过滤、exclude、预算截断、捕获内容可被 FTS 检索）。

@@ -19,7 +19,8 @@
   "license": "MIT",
   "description": "CLI (dn) for Dao Nebula Memory.",
   "files": [
-    "dist"
+    "dist",
+    "plugins"
   ],
   "engines": {
     "node": ">=22.5"

@@ -9,6 +9,7 @@ import {
   approveRecord,
   archiveRecord,
   buildStartupContext,
+  captureSession,
   consolidate,
   ensureGlobal,
   ensureProject,
@@ -23,6 +24,7 @@ import {
   readConfig,
   readRegistry,
   readStores,
+  recallFromWorkspace,
   redactText,
   refreshIndex,
   rejectProposal,
@@ -38,6 +40,7 @@ import {
   type Store,
 } from '@dao-nebula/core';
 import { bool, intFlag, parseArgs, str, type ParsedArgs } from './args.js';
+import { installOpencodePlugin, opencodePluginStatus, uninstallOpencodePlugin } from './plugin.js';
 import { installScheduler, schedulerStatus, uninstallScheduler } from './scheduler.js';
 
 const VERSION = '0.1.0';
@@ -70,6 +73,12 @@ const HELP = `dn — Dao Nebula Memory CLI (v${VERSION})
   consolidate [--if-idle] [--all] [--no-llm] [--json]
                                           闲时/手动整合：过期、收件箱、去重、LLM 提案、画像、索引
   ingest [text...] [--stdin]              把原始工作记录送入收件箱（自动去敏，等待整合总结）
+
+自动记忆（低消耗，纯本地规则，不调用 LLM）:
+  capture [--stdin] [--global] [--json]   从会话 JSON（sessionId / title / messages）捕获显式记忆与会话摘要
+  recall <query...> [--budget 240] [--limit 3] [--exclude id,id] [--json]
+                                          本地检索少量相关记忆（给客户端按需注入，受 token 预算限制）
+  plugin install|uninstall|status [--force] 管理 OpenCode 自动记忆插件（不启动管理页）
 
 迁移与界面:
   export -o <dir>                         导出标准交换包（manifest/records/journal）
@@ -473,6 +482,99 @@ async function cmdIngest(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>)
   out(`已写入收件箱 ${path.join(store.inboxDir, name)}${redacted.redacted ? `（已去敏：${Object.keys(redacted.findings).join(', ')}）` : ''}`);
 }
 
+async function cmdCapture(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): Promise<void> {
+  const flags = args.flags;
+  let raw = '';
+  if (bool(flags, 'stdin')) raw = (await readStdinIfPiped(true)).trim();
+  if (!raw) raw = (await readStdinIfPiped(false)).trim();
+  if (!raw) raw = args.positionals.slice(1).join(' ').trim();
+  if (!raw) fail('缺少会话 JSON。用法: dn capture --stdin < session.json（{sessionId,title,messages:[{role,text}]}）');
+  let data: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not object');
+    data = parsed as Record<string, unknown>;
+  } catch {
+    fail('capture 输入需为 JSON：{sessionId,title,messages:[{role:"user"|"assistant",text}]}');
+  }
+  if (!Array.isArray(data.messages)) fail('capture 输入缺少 messages 数组');
+  const messages = (data.messages as unknown[])
+    .slice(-100)
+    .map((m) => (m && typeof m === 'object' ? (m as Record<string, unknown>) : null))
+    .filter((m): m is Record<string, unknown> => Boolean(m))
+    .map((m) => ({ role: m.role === 'user' ? ('user' as const) : ('assistant' as const), text: typeof m.text === 'string' ? m.text : '' }))
+    .filter((m) => m.text.trim().length > 0);
+  const sessionId =
+    typeof data.sessionId === 'string' && data.sessionId.trim() ? data.sessionId.trim() : `cli-${Date.now()}`;
+  const report = captureSession(
+    ws,
+    { sessionId, title: typeof data.title === 'string' ? data.title : undefined, messages },
+    { scope: bool(flags, 'global') ? 'global' : 'project', actor: 'auto' },
+  );
+  if (bool(flags, 'json')) {
+    out(JSON.stringify(report, null, 2));
+    return;
+  }
+  out(`记忆库: ${report.store}`);
+  out(`显式记忆: 新增 ${report.added.length} 条${report.added.length ? `（${report.added.join(', ')}）` : ''} · 跳过重复 ${report.duplicates}`);
+  if (report.digest.action === 'skipped') out('会话摘要: 内容不足，跳过');
+  else out(`会话摘要: ${report.digest.action}${report.digest.id ? `（${report.digest.id}）` : ''}`);
+  if (report.redacted) out(`已去敏: ${report.redacted} 条`);
+}
+
+async function cmdRecall(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): Promise<void> {
+  const flags = args.flags;
+  let query = args.positionals.slice(1).join(' ').trim();
+  if (!query) query = (await readStdinIfPiped(false)).trim();
+  const exclude = (str(flags, 'exclude') ?? '')
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const res = recallFromWorkspace(ws, {
+    query,
+    budget: intFlag(flags, 'budget') ?? 240,
+    limit: intFlag(flags, 'limit') ?? 3,
+    exclude,
+    selector: selectorOf(flags),
+  });
+  if (bool(flags, 'json')) {
+    out(JSON.stringify(res, null, 2));
+    return;
+  }
+  if (res.text) out(res.text);
+  else out('没有相关记忆。');
+}
+
+function cmdPlugin(args: ParsedArgs): void {
+  const sub = args.positionals[1] ?? 'status';
+  const cliEntry = fileURLToPath(import.meta.url);
+  if (sub === 'status') {
+    const st = opencodePluginStatus(cliEntry);
+    if (bool(args.flags, 'json')) {
+      out(JSON.stringify(st, null, 2));
+      return;
+    }
+    out(`OpenCode 自动记忆插件: ${st.linked && st.configEntry ? '已安装' : st.linked ? '部分安装（配置未登记）' : '未安装'}`);
+    out(`  插件源码: ${st.pluginSource}`);
+    out(`  插件链接: ${st.linked ? `✓ ${st.linkTarget ?? ''}` : '未链接'}`);
+    out(`  配置文件: ${st.configEntry ? '✓' : '未登记'} ${st.configFile}`);
+    out(`  运行时配置: ${st.runtimeReady ? '✓' : '未就绪'} ${st.runtimeConfig}`);
+    out('  管理页: 不自动启动（仅执行 dn ui 时临时启动）');
+    return;
+  }
+  if (sub === 'install') {
+    const messages = installOpencodePlugin(cliEntry, { force: bool(args.flags, 'force') });
+    for (const m of messages) out(`✓ ${m}`);
+    return;
+  }
+  if (sub === 'uninstall') {
+    const messages = uninstallOpencodePlugin(cliEntry);
+    for (const m of messages) out(`✓ ${m}`);
+    return;
+  }
+  fail('用法: dn plugin install|uninstall|status [--force]');
+}
+
 function cmdProfile(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void {
   const stores = readStores(ws, selectorOf(args.flags));
   if (!stores.length) fail('尚未初始化任何记忆库，请运行 dn init');
@@ -701,6 +803,15 @@ async function main(): Promise<void> {
       return;
     case 'ingest':
       await cmdIngest(parsed, ws);
+      return;
+    case 'capture':
+      await cmdCapture(parsed, ws);
+      return;
+    case 'recall':
+      await cmdRecall(parsed, ws);
+      return;
+    case 'plugin':
+      cmdPlugin(parsed);
       return;
     case 'redact':
       if (parsed.positionals[1] !== 'check') fail('用法: dn redact check [text...] [--stdin]');

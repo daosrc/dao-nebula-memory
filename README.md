@@ -1,13 +1,14 @@
 # Dao Nebula Memory · 星云记忆
 
-面向编码 agent 的**跨会话长期记忆系统**：独立 CLI + MCP server + 带星云图的管理页 + 闲时自动整理。
+面向编码 agent 的**跨会话长期记忆系统**：独立 CLI + MCP server + 带星云图的管理页 + 闲时自动整理 + 低消耗自动记忆（OpenCode 插件）。
 
 - **文件优先、随仓库走**：默认写入当前 git 仓库的 `.dao-nebula/`，记录是 Markdown（YAML frontmatter）+ append-only JSONL 事件日志，`index.sqlite` 只是可随时重建的检索派生品。
 - **保留时序**：结论过时用 `supersede` 而不是覆盖，旧条目保留并记录失效时间；可以按时间点回放"当时有效的记忆"。
 - **强去敏**：CLI / MCP / 收件箱 / 导入 / 后台整合的所有写入都经过同一个脱敏闸门，密钥、token、私密条目默认不进入检索、启动上下文和 LLM 总结。
 - **闲时自动整理**：过期归档、收件箱总结、启发式去重、LLM 提案（只提议不静默覆盖）、画像刷新、索引重建。
 - **星云图**：节点 = 记忆条目，边 = supersede 演变链 / 共享标签 / 同来源会话，支持力导向交互与时间回放。
-- **按需调用，不绑会话**：记忆不会强制注入每次对话；由 CLI、MCP 工具或闲时任务在需要时读取与写入。工具统一用 `dao_nebula_*` 命名，可与 `agentmemory` 等其他 MCP 同时启用。
+- **按需调用，不绑会话**：记忆不会强制注入每次对话；由 CLI、MCP 工具、闲时任务或可选的自动记忆插件在需要时读取与写入。工具统一用 `dao_nebula_*` 命名，可与 `agentmemory` 等其他 MCP 同时启用。
+- **低消耗自动记忆（OpenCode 插件）**：会话空闲/压缩/结束时用**本地规则**捕获显式约定（"记住 / 以后都 / 约定 / decided..."）并维护一条会话摘要；每次 prompt 本地召回少量相关记忆（默认预算 240 tokens、≤3 条，只有命中才注入）；整理默认 `--no-llm` 冷却触发。插件不调用 LLM，也不启动任何 Web 服务。
 
 > 不依赖任何外部服务；唯一可选的外部依赖是任意 OpenAI 兼容的 LLM 接口（通过环境变量配置）。
 
@@ -30,7 +31,8 @@ dn init                                   # 初始化 <repo>/.dao-nebula/
 dn add "登录态改用 httpOnly cookie，有效期 7 天。" --kind decision --title "登录态存储" --tags auth,cookie --importance 4
 dn search "登录态"
 dn context                                # 按需查看上下文包
-dn ui --open                              # 打开星云图管理页 http://127.0.0.1:4173
+dn plugin install                         # 可选：启用 OpenCode 自动记忆插件（重启 OpenCode 后生效）
+dn ui --open                              # 按需打开星云图管理页 http://127.0.0.1:4173（不随插件/服务自动启动）
 ```
 
 让 `dn` 在任意目录可用（二选一）：
@@ -99,7 +101,49 @@ dn mcp-config --v1       # 旧版形状：mcp.dao-nebula-memory（enabled: true�
 - 需要留下交接上下文时：`dao_nebula_handoff`。
 - 整理记忆可交给闲时定时任务，或在需要时调用 `dao_nebula_consolidate` / `dn consolidate`。
 
+## 低消耗自动记忆、整理与召回（OpenCode 插件）
+
+插件源码在 [`packages/cli/plugins/opencode/dao-nebula-memory/`](packages/cli/plugins/opencode/dao-nebula-memory/README.md)，通过 OpenCode V2 的事件订阅与 `prompt` / `context` hook 工作；**不调用 LLM、不启动 HTTP 服务**。
+
+```bash
+dn plugin install       # 软链到 ~/.config/opencode/plugins/dao-nebula-memory + 登记 plugins + 写运行时配置
+dn plugin status        # 查看是否已安装（--json 可脚本读取）
+dn plugin uninstall     # 移除链接与 plugins 登记（不改动其他插件）
+# 重启 OpenCode 后生效
+```
+
+| 能力 | 触发 | 开销与行为 |
+| --- | --- | --- |
+| 自动捕获 | 会话 `idle` / `compacted` / `deleted` | 本地规则抽取显式约定（只认"记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided"等持久线索，跳过问句与普通任务指令）；同时生成/更新该会话的唯一 `episode` 摘要（同一会话再次摘要走 `supersede`，不重复堆积）。不调用 LLM；仅把最近 6 条用户消息与 5 条助手文本截断后经 stdin 交给 CLI，最终写入前统一经过脱敏闸门 |
+| 自动召回 | 每次用户 prompt | 本地调用 `dn recall`（规则/子串打分，无 LLM）；**只有命中**才在下一个 system context 注入一小段，默认 `budget=240` tokens、最多 3 条，并排除本会话已注入过的 id；没有命中时零注入 |
+| 自动整理 | 捕获有变化后，默认冷却 5 分钟 | `dn consolidate --no-llm --quiet --scope project`：TTL 归档、启发式去重提案、画像/索引刷新；**不调用 LLM** |
+| 闲时整理 | 由 `dn scheduler install` 的 LaunchAgent 负责 | 每 15 分钟检查、空闲超过 10 分钟才运行；配置了 LLM 时才在记录集合变化后发提案（只提议不自动应用） |
+| 管理页 | **不自动启动** | 仅在终端执行 `dn ui` 时临时启动本地服务；`Ctrl+C` 即停止 |
+
+手动触发等价命令：
+
+```bash
+# 捕获（JSON：sessionId / title / messages，角色为 user|assistant）
+echo '{"sessionId":"ses_demo","title":"登录态改造","messages":[{"role":"user","text":"记住：登录态统一用 httpOnly cookie。"},{"role":"assistant","text":"已改为 httpOnly cookie，并补充了相关测试。"}]}' | dn capture --stdin --json
+
+# 召回（本地关键词/2-3gram 打分；无命中输出空，--json 返回 {text,ids,tokens,budget,hits}）
+dn recall "之前登录态用什么方案" --budget 240
+dn recall "之前登录态用什么方案" --json
+```
+
+可调环境变量（作用于插件进程或 OpenCode 启动环境）：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `DAO_NEBULA_AUTO_CAPTURE` | `1` | 设为 `0` 关闭自动捕获（仍可手动 `dn capture`） |
+| `DAO_NEBULA_AUTO_RECALL` | `1` | 设为 `0` 关闭自动召回（MCP/CLI 按需检索不受影响） |
+| `DAO_NEBULA_RECALL_BUDGET` | `240` | 单次自动召回注入的最大 token 预算（最小 60） |
+| `DAO_NEBULA_RECALL_LIMIT` | `3` | 单次自动召回最多条数（1–10） |
+| `DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES` | `5` | 插件触发 `--no-llm` 本地整理的冷却分钟数 |
+
 ## 管理页（星云图）
+
+管理页**默认不启动**，也不会随插件、MCP server 或闲时任务运行；只有执行 `dn ui` 时才临时启动本地 HTTP 服务（仅监听 `127.0.0.1`），`Ctrl+C` 即停止并释放端口。
 
 ```bash
 dn ui                 # http://127.0.0.1:4173 （只监听 127.0.0.1，端口冲突自动顺延）
@@ -148,6 +192,9 @@ dn approve <id> / dn reject <id> / dn pin <id> / dn unpin <id>
 dn handoff [text...] [--auto] [--stdin] [--title T] [--tags a,b]
 dn context [--budget 1500] [--scope all|project|global] [--json]
 dn ingest [text...] [--stdin]             # 原始工作记录送入收件箱（先脱敏再落盘，保留去敏计数）
+dn capture [--stdin] [--global] [--json]  # 从会话 JSON 捕获显式约定与会话摘要（纯本地规则，无 LLM）
+dn recall <query...> [--budget 240] [--limit 3] [--exclude id,id] [--json]  # 本地召回少量相关记忆
+dn plugin install|uninstall|status [--force]  # 管理 OpenCode 自动记忆插件（不启动管理页）
 dn consolidate [--if-idle] [--all] [--no-llm] [--idle-minutes N] [--quiet] [--json]
 dn review list [--json] / dn review approve <id> / dn review reject <id>
 dn export -o <dir> [--scope ...]          # 标准交换包 manifest.json + records.jsonl + journal.jsonl
@@ -220,6 +267,8 @@ dn scheduler install [--interval 15] [--idle 10] / uninstall / status
 - **提案审核**：`dn review list` / `dn review approve <id>` / `dn review reject <id>`，或管理页"待审核"页。**LLM 与启发式整合永远不静默覆盖事实**；命题被应用后才写 journal（`proposal_apply`）并更新画像。
 - **--if-idle**：依据 `<store>/cache/last-activity` 的 epoch 毫秒时间戳与 `idleMinutes`（默认 10）判断，未空闲则跳过该库；`--all` 扫描 `~/.dao-nebula/projects.json` 注册的所有仓库以及当前库/全局库。
 - **handoff --auto**：汇总自上次交接以来的变更、待审核数量和下一步建议，写入 `kind=handoff` 记录并刷新画像。
+- **自动捕获（`dn capture` / OpenCode 插件）**：仅从用户消息中抽取带持久线索的显式约定（`fact/constraint/preference/decision/pitfall/procedure`，标签 `auto`），按 `kind+标题` 与脱敏后正文去重后写入 `active`；同一会话维护一条 `episode` 摘要（`source.ref=<sessionId>#digest`），后续摘要通过 `supersede` 更新。所有自动写入仍经过同一脱敏闸门。
+- **自动召回（`dn recall`）**：对 active 且非 `private` 的记录按 prompt 的英文词 + 中文 2/3-gram 打分（标题/标签/正文加权、重要度与置顶加权、时近衰减），超过阈值后按 token 预算输出最多 3 条；不调用 LLM，不写任何记录。
 
 ## 去敏闸门
 
@@ -254,6 +303,7 @@ dn scheduler uninstall
 - 日志：`~/.dao-nebula/scheduler.out.log` / `scheduler.err.log`。
 - 非 macOS 请用 cron 自行定时运行同一命令。
 - 未执行安装前不会修改任何系统计划任务。
+- 安装 OpenCode 插件后，插件在会话空闲捕获到新内容时会按冷却时间额外触发一次 `dn consolidate --no-llm --quiet --scope project`（纯本地整理，不启动管理页）。
 
 ## LLM 配置（可选）
 
@@ -289,6 +339,7 @@ dn import ./dao-nebula-bundle --mode replace  # 清空目标库记录后导入
 - `.dao-nebula/` 默认随 git 提交（记录与 journal 可团队共享）；`index.sqlite*`、`cache/`、`*.lock`、`inbox/processed/` 已在 `.dao-nebula/.gitignore` 中忽略。**私密记录也会提交到 git**（以 `sensitivity: private` 标记 + 掩码展示，正文仍随仓库走）；若需要完全不入库，请使用全局库存放私密内容或自行加密/忽略。
 - 不存储任何 API key；`DAO_NEBULA_LLM_API_KEY` 只在进程环境变量中存在。
 - 收件箱文件在落盘前已脱敏；`redaction.findings` 只保存类别计数。
+- OpenCode 自动记忆插件仅在内存里保留最近几条消息文本用于会话摘要，通过 stdin 交给本地 CLI；写入前统一脱敏，插件自身不调用 LLM、不发送网络请求、不启动 Web 服务。
 
 ## 开发与测试
 
@@ -302,8 +353,8 @@ pnpm test             # core 单元测试（node:test + tsx）
 
 ```
 packages/
-├── core/    # 类型、脱敏、存储、检索(FTS5)、记录操作、整合/画像、LLM、交换包、图数据
-├── cli/     # dn 命令行（含 scheduler 管理）
+├── core/    # 类型、脱敏、存储、检索(FTS5)、记录操作、整合/画像、LLM、交换包、图数据、自动捕获/召回
+├── cli/     # dn 命令行（含 capture/recall/plugin、scheduler 管理；plugins/ 为 OpenCode 插件）
 ├── mcp/     # dn-mcp：stdio MCP server（@modelcontextprotocol/server v2 + zod v4）
 └── web/     # 本地 HTTP 服务 + public/ 静态前端（星云图 Canvas 力导向）
 ```
@@ -314,7 +365,9 @@ packages/
 
 - macOS 以外平台 `dn scheduler install` 会报错并提示使用 cron。
 - 星云图与列表一次最多读取 500 条记录（`/api/records?limit=`），超出部分需依赖搜索/过滤；面向单仓库/个人级规模设计。
-- 关键词检索基于本地 FTS5 + 打分；中文长词召回依赖 trigram/子串，跨词语义召回不在范围内。
+- 关键词检索基于本地 FTS5 + 打分；中文长词召回依赖 trigram/子串，自动召回（`dn recall`）使用英文词 + 中文 2/3-gram 打分，跨词语义召回不在范围内。
+- 自动捕获是保守的规则抽取：只捕获带显式持久线索的语句，不能理解隐含约定；需要精确写入/补全时仍可用 `dn add` 或 MCP 的 `dao_nebula_add`（或配置 LLM 让闲时整合生成待审提案）。
+- OpenCode 插件只针对 OpenCode V2 的插件 API；其他客户端可通过 `dn capture` / `dn recall` 自行接入。
 - `dn approve/reject` 直接作用于记录；审核提案请用 `dn review approve|reject <id>`。
 
 ## 参与贡献

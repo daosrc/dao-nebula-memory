@@ -11,3 +11,4 @@ export * from './llm.js';
 export * from './consolidate.js';
 export * from './bundle.js';
 export * from './graph.js';
+export * from './auto.js';

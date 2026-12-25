@@ -23,6 +23,7 @@ pnpm test
 - **隐私默认收敛**：`sensitivity: private` 的记录默认不进入检索、上下文、LLM 提示和星云图。
 - **命名空间**：MCP 工具统一 `dao_nebula_*`，资源 `dao-nebula://`，避免与 `memory_*` 等其他 MCP 冲突。
 - **按需调用**：不要在工具描述、提示词或文档中要求每次会话强制加载记忆。
+- **自动记忆保持低消耗**：OpenCode 插件只做本地事件缓冲与规则抽取，不调用 LLM、不自动启动管理页服务；自动整理默认 `--no-llm`；新增自动写入必须经过 `addRecord` / `supersedeRecord` 的脱敏闸门。
 - 新增行为请补充 `packages/core/test/*.test.ts` 中的测试。
 
 ## 提交 PR

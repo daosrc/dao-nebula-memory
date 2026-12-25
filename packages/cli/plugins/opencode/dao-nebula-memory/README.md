@@ -1,0 +1,47 @@
+# Dao Nebula Memory · OpenCode 插件
+
+低消耗的自动记忆 / 自动整理 / 自动召回插件（OpenCode V2 事件与 hook API）。插件本身**不调用 LLM**，也不会启动管理页 Web 服务。
+
+## 安装
+
+```bash
+# 在 dao-nebula-memory 仓库中构建 CLI 后执行
+dn plugin install          # 链接到 ~/.config/opencode/plugins/dao-nebula-memory
+dn plugin status
+# 重启 OpenCode 生效；卸载：dn plugin uninstall
+```
+
+`dn plugin install` 会：
+
+1. 把本目录软链到 `~/.config/opencode/plugins/dao-nebula-memory`；
+2. 在 `~/.config/opencode/opencode.json` 的 `plugins` 数组追加 `./plugins/dao-nebula-memory`（保留已有插件）；
+3. 写入 `~/.dao-nebula/opencode-plugin.json`（记录本机 node 与 CLI 入口，供插件调用）。
+
+## 行为
+
+| 能力 | 触发 | 开销 |
+| --- | --- | --- |
+| 自动捕获 | `session.status=idle` / `session.compacted` / `session.deleted` | 本地规则抽取，不调用 LLM；只把最近 6 条用户消息与 5 条助手回复文本（截断）交给 `dn capture` |
+| 自动召回 | 每次用户 prompt 发送前 | 调用 `dn recall` 本地 FTS/规则检索；仅当有命中时向 system context 注入 ≤ `DAO_NEBULA_RECALL_BUDGET`（默认 240）tokens、≤3 条；注入过的不再重复 |
+| 自动整理 | 捕获有变化后（默认冷却 5 分钟） | `dn consolidate --no-llm --quiet --scope project`：TTL、收件箱、启发式去重提案、画像/索引刷新 |
+| 闲时整理 | 由 `dn scheduler install` 的定时任务负责 | 仅在空闲后运行；配置了 LLM 时才发提案（只提案不自动应用） |
+| 管理页 | 不启动 | 需要时在终端运行 `dn ui`（默认仅 `127.0.0.1` 监听） |
+
+## 环境变量
+
+- `DAO_NEBULA_AUTO_CAPTURE=0`：关闭自动捕获（仍可手动 `dn capture`）
+- `DAO_NEBULA_AUTO_RECALL=0`：关闭自动召回（MCP/CLI 按需检索不受影响）
+- `DAO_NEBULA_RECALL_BUDGET`：自动召回的 token 预算，默认 `240`
+- `DAO_NEBULA_RECALL_LIMIT`：自动召回最多条数，默认 `3`
+- `DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES`：插件触发本地整理的冷却分钟数，默认 `5`
+- `DAO_NEBULA_AUTO_DEBUG=1`：把插件排错信息输出到 stderr
+
+## 手动等价命令
+
+```bash
+# 捕获
+echo '{"sessionId":"ses_demo","title":"登录态改造","messages":[{"role":"user","text":"记住：登录态统一用 httpOnly cookie。"},{"role":"assistant","text":"已改为 httpOnly cookie，并补充了相关测试。"}]}' | dn capture --stdin --json
+
+# 召回
+dn recall "之前登录态用什么方案" --budget 240
+```

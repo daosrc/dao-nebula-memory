@@ -51,7 +51,7 @@ const HELP = `dn — Dao Nebula Memory CLI (v${VERSION})
 用法: dn <command> [args] [flags]
 
 核心命令:
-  init [--global]                         初始化记忆库（默认项目级 .dao-nebula/）
+  init [--global]                         手动预创建记忆库（可选；首次写入会自动初始化）
   add <text...> [flags]                   写入一条记忆（自动去敏）
       --kind fact|preference|decision|constraint|pitfall|procedure|handoff|episode|note
       --title T --tags a,b --importance 1-5 --confidence 0-1 --pinned
@@ -206,7 +206,14 @@ function cmdSearch(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void
   const query = args.positionals.slice(1).join(' ').trim();
   if (!query) fail('缺少检索词。用法: dn search "关键词"');
   const stores = readStores(ws, selectorOf(flags));
-  if (!stores.length) fail('尚未初始化任何记忆库，请运行 dn init');
+  if (!stores.length) {
+    if (bool(flags, 'json')) {
+      out('[]');
+      return;
+    }
+    out('没有命中记忆。当前还没有记忆库；首次写入（对话里说“记住：…”或运行 dn add）时会自动创建。');
+    return;
+  }
   const kinds = parseTags(str(flags, 'kind')) as MemoryRecord['kind'][] | undefined;
   const hits = searchStores(stores, {
     query,
@@ -398,7 +405,6 @@ async function cmdHandoff(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>
 function cmdContext(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void {
   const flags = args.flags;
   const stores = readStores(ws, selectorOf(flags));
-  if (!stores.length) fail('尚未初始化任何记忆库，请运行 dn init');
   const budget = intFlag(flags, 'budget') ?? 1500;
   const text = buildStartupContext(ws, { budget, stores });
   if (bool(flags, 'json')) {
@@ -425,7 +431,6 @@ function collectAllStores(ws: ReturnType<typeof openWorkspace>): Store[] {
 async function cmdConsolidate(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): Promise<void> {
   const flags = args.flags;
   const stores = bool(flags, 'all') ? collectAllStores(ws) : readStores(ws, selectorOf(flags));
-  if (!stores.length) fail('尚未初始化任何记忆库，请先 dn init');
   for (const s of stores) {
     refreshIndex(s);
     updateProfile(s);
@@ -446,6 +451,7 @@ async function cmdConsolidate(args: ParsedArgs, ws: ReturnType<typeof openWorksp
     return;
   }
   out(`整合完成 ${report.at}${report.llmUsed ? '（LLM 已启用）' : '（仅结构化/启发式，未配置 LLM）'}`);
+  if (!report.stores.length) out('（当前还没有记忆库；首次写入时会自动创建，无需手动初始化）');
   for (const s of report.stores) {
     if (!s.ran) {
       out(`- ${s.name}: 跳过（${s.skippedReason ?? '未运行'}）`);
@@ -565,6 +571,8 @@ function cmdPlugin(args: ParsedArgs): void {
   if (sub === 'install') {
     const messages = installOpencodePlugin(cliEntry, { force: bool(args.flags, 'force') });
     for (const m of messages) out(`✓ ${m}`);
+    const globalStore = ensureGlobal(openWorkspace());
+    out(`✓ 全局记忆库已就绪：${globalStore.dir}`);
     return;
   }
   if (sub === 'uninstall') {
@@ -577,7 +585,14 @@ function cmdPlugin(args: ParsedArgs): void {
 
 function cmdProfile(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void {
   const stores = readStores(ws, selectorOf(args.flags));
-  if (!stores.length) fail('尚未初始化任何记忆库，请运行 dn init');
+  if (!stores.length) {
+    if (bool(args.flags, 'json')) {
+      out('[]');
+      return;
+    }
+    out('（当前还没有记忆库；首次写入时会自动创建，无需手动初始化）');
+    return;
+  }
   if (bool(args.flags, 'json')) {
     out(JSON.stringify(stores.map((s) => ({ name: s.name, dir: s.dir, profile: s.readProfile() })), null, 2));
     return;
@@ -643,8 +658,8 @@ function cmdStatus(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void
   out(`Dao Nebula Memory v${VERSION}`);
   out(`仓库: ${ws.repoRoot}${ws.isRepo ? '' : '（非 git 仓库）'}`);
   out(`LLM 整合: ${llm ? `已配置 (${llm.model})` : '未配置（使用结构化/启发式整理）'}`);
-  out(`项目库: ${ws.projectDir} ${ws.projectStore.exists ? '✓' : '未初始化'}`);
-  out(`全局库: ${ws.globalDir} ${ws.globalStore.exists ? '✓' : '未初始化'}`);
+  out(`项目库: ${ws.projectDir} ${ws.projectStore.exists ? '✓' : '未创建（首次写入时自动创建）'}`);
+  out(`全局库: ${ws.globalDir} ${ws.globalStore.exists ? '✓' : '未创建（首次写入时自动创建）'}`);
   for (const s of summary) {
     out(`\n[${s.name}] ${s.dir}`);
     out(`  记录 ${s.records} 条  · 待审核提案 ${s.pendingProposals}`);
@@ -841,7 +856,7 @@ async function main(): Promise<void> {
       const globalOnly = bool(parsed.flags, 'global');
       const server = await startWebServer({ workspace: ws, port, globalOnly });
       out(`Dao Nebula Memory 管理页: ${server.url}`);
-      out(`作用域: 项目库 ${ws.projectStore.exists ? ws.projectDir : '(未初始化)'} · 全局库 ${ws.globalStore.exists ? ws.globalDir : '(未初始化)'}`);
+      out(`作用域: 项目库 ${ws.projectStore.exists ? ws.projectDir : '(首次写入时自动创建)'} · 全局库 ${ws.globalStore.exists ? ws.globalDir : '(首次写入时自动创建)'}`);
       out('按 Ctrl+C 停止。');
       if (bool(parsed.flags, 'open')) {
         const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
@@ -853,10 +868,12 @@ async function main(): Promise<void> {
     case 'scheduler': {
       const sub = parsed.positionals[1] ?? 'status';
       if (sub === 'install') {
+        const globalStore = ensureGlobal(ws);
         const msgs = installScheduler({
           intervalMinutes: intFlag(parsed.flags, 'interval') ?? 15,
           idleMinutes: intFlag(parsed.flags, 'idle'),
         });
+        msgs.push(`全局记忆库已就绪：${globalStore.dir}`);
         for (const m of msgs) out(`✓ ${m}`);
       } else if (sub === 'uninstall') {
         for (const m of uninstallScheduler()) out(`✓ ${m}`);

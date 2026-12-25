@@ -11,8 +11,10 @@ import {
   openWorkspace,
   recallMemory,
   recallTerms,
+  readRegistry,
   searchStore,
   supersedeRecord,
+  writeStore,
   ensureProject,
   type SessionCaptureInput,
 } from '../src/index.js';
@@ -223,4 +225,37 @@ test('recallMemory returns small relevant context and filters private/superseded
   });
   const hits = searchStore(store, { query: 'make deploy', limit: 5 });
   assert.ok(hits.some((h) => h.record.kind === 'fact' && h.record.source.ref === 'ses_search#auto'));
+});
+
+test('project and global stores auto-initialize on first write without manual init', () => {
+  process.env.DAO_NEBULA_GLOBAL_DIR = tempDir('nebula-autoinit-global-');
+  const root = tempDir('nebula-autoinit-repo-');
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+
+  const before = openWorkspace(root);
+  assert.equal(before.projectStore.exists, false);
+  assert.equal(before.globalStore.exists, false);
+
+  const report = captureSession(before, {
+    sessionId: 'ses_autoinit',
+    title: 'Auto init',
+    messages: [
+      { role: 'user', text: '记住：新项目首次写入时自动初始化记忆库。' },
+      { role: 'assistant', text: '已记录，新项目会在首次写入时自动创建项目级记忆库。' },
+    ],
+  });
+  assert.ok(report.added.length >= 1);
+
+  const afterProject = openWorkspace(root);
+  assert.equal(afterProject.projectStore.exists, true);
+  assert.equal(afterProject.globalStore.exists, false);
+  assert.ok(readRegistry().some((p) => p.path === root));
+
+  const globalRecord = addRecord(writeStore(afterProject, 'global'), {
+    kind: 'preference',
+    title: 'Global language preference',
+    body: 'Always answer in Chinese.',
+  });
+  assert.equal(globalRecord.scope, 'global');
+  assert.equal(openWorkspace(root).globalStore.exists, true);
 });

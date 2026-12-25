@@ -27,7 +27,7 @@ pnpm build
 alias dn="node --disable-warning=ExperimentalWarning $PWD/packages/cli/dist/index.js"
 
 cd /path/to/your/repo
-dn init                                   # 初始化 <repo>/.dao-nebula/
+# 无需手动初始化：首次写入（或 OpenCode 会话自动捕获）会自动创建 <repo>/.dao-nebula/
 dn add "登录态改用 httpOnly cookie，有效期 7 天。" --kind decision --title "登录态存储" --tags auth,cookie --importance 4
 dn search "登录态"
 dn context                                # 按需查看上下文包
@@ -43,7 +43,7 @@ pnpm --dir packages/cli link --global     # 或 npm link ./packages/cli
 alias dn="node --disable-warning=ExperimentalWarning /path/to/dao-nebula-memory/packages/cli/dist/index.js"
 ```
 
-首次写入会自动初始化项目库并把仓库注册到 `~/.dao-nebula/projects.json`（供 `--all` 扫描）。
+首次写入会自动初始化项目库并把仓库注册到 `~/.dao-nebula/projects.json`（供 `--all` 扫描）；OpenCode 插件在会话首次空闲自动捕获时也会完成同样的初始化。全局库在首次全局作用域写入（`--scope global` / MCP `scope: "global"`）时自动创建，`dn plugin install` 与 `dn scheduler install` 也会顺带预创建全局库。只读命令在尚无记忆库时按空结果处理，不会要求先运行 `dn init`；`dn init [--global]` 仅用于提前手动预创建空库。
 
 ## 接入 MCP
 
@@ -179,7 +179,7 @@ GET  /api/journal?scope=&limit=
 ## CLI 命令速查
 
 ```
-dn init [--global]
+dn init [--global]                        # 可选：手动预创建记忆库（首次写入自动创建）
 dn add <text...> [--kind K] [--title T] [--tags a,b] [--importance 1-5] [--confidence 0-1]
        [--pinned] [--scope project|global] [--source session:<id>|commit:<sha>|url:...]
        [--sensitivity internal|public|private] [--expires-at ISO] [--json]

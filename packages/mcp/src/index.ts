@@ -101,7 +101,7 @@ function createServer(): McpServer {
       const w = ws(cwd);
       const stores = readStores(w, scope ?? 'all');
       if (!stores.length) {
-        return textResult('记忆库尚未初始化。可以先用 dao_nebula_add 写入第一条记忆（会自动初始化项目级 .dao-nebula/），或在 CLI 运行 dn init。');
+        return textResult(buildStartupContext(w, { budget: budget ?? 1500, stores: [] }));
       }
       return textResult(buildStartupContext(w, { budget: budget ?? 1500, stores }));
     },
@@ -127,7 +127,7 @@ function createServer(): McpServer {
     async ({ query, kinds, asOf, limit, scope, includePrivate, cwd }) => {
       const w = ws(cwd);
       const stores = readStores(w, scope ?? 'all');
-      if (!stores.length) return textResult('记忆库尚未初始化，或所选作用域为空。');
+      if (!stores.length) return textResult('当前还没有记忆（首次写入时会自动创建记忆库）。');
       const hits = searchStores(stores, {
         query,
         kinds: kinds as Kind[] | undefined,
@@ -383,7 +383,6 @@ function createServer(): McpServer {
     async ({ ifIdle, useLlm, scope, cwd }) => {
       const w = ws(cwd);
       const stores = readStores(w, scope ?? 'all');
-      if (!stores.length) return textResult('记忆库尚未初始化。', true);
       const report = await consolidate(w, { stores, ifIdle: Boolean(ifIdle), useLlm: useLlm !== false, actor: 'mcp' });
       return textResult(JSON.stringify(report, null, 2));
     },

@@ -33,7 +33,7 @@
 | `redact.ts` | 脱敏闸门（规则见 README）、`redactFields` 汇总 findings |
 | `paths.ts` | 全局目录（`DAO_NEBULA_GLOBAL_DIR` 可覆盖）、git root 查找、配置与项目注册表 |
 | `store.ts` | `Store` 类：Markdown 序列化/解析、journal/proposals/inbox/profile/cache 读写；`createRecord` 是记录构造 + 去敏的唯一入口 |
-| `workspace.ts` | `openWorkspace(cwd)` → repoRoot/projectDir/globalDir/config/stores；`readStores`/`writeStore`/`ensureProject`/`ensureGlobal` |
+| `workspace.ts` | `openWorkspace(cwd)` → repoRoot/projectDir/globalDir/config/stores；`readStores`/`writeStore`/`ensureProject`/`ensureGlobal`（首次写入自动初始化项目库/全局库并登记到 `projects.json`；非 git 家目录落到 `~/.dao-nebula/projects/<目录名>/`） |
 | `records.ts` | `addRecord`、`supersedeRecord`（未指定字段继承旧条目）、`archiveRecord`、`approveRecord`、`rejectRecord`、`setPinned`、`historyRecords`、`findRecordInStores` |
 | `search.ts` | `refreshIndex`：重建 FTS5 虚表（优先 `trigram`，不支持时降级 `unicode61`）+ 稀疏 fingerprint；`searchStore`/`searchStores` 混合打分与 `asOf` 过滤 |
 | `startup.ts` | `buildStartupContext`：按 token 预算（约 4 字符/token 估算）拼装 L0 规则指针、画像、最近交接、置顶/高重要度结论与工具提示 |

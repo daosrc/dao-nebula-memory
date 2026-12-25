@@ -229,7 +229,7 @@ export class Store {
 
   assertExists(): void {
     if (!this.exists) {
-      throw new Error(`记忆库未初始化：${this.dir}。请先运行 dn init${this.scopeDefault === 'global' ? ' --global' : ''}`);
+      throw new Error(`记忆库尚未创建：${this.dir}。首次写入会自动初始化，或手动运行 dn init${this.scopeDefault === 'global' ? ' --global' : ''}`);
     }
   }
 

@@ -1,0 +1,5 @@
+index.sqlite
+index.sqlite-*
+cache/
+*.lock
+inbox/processed/

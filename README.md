@@ -19,7 +19,8 @@
 环境要求：Node.js ≥ 22.5（`node:sqlite`），pnpm。已在 macOS + Node 24.5 上验证。
 
 ```bash
-# 在 dao-nebula-memory 仓库根目录
+git clone https://github.com/daosrc/dao-nebula-memory.git
+cd dao-nebula-memory
 pnpm install
 pnpm build
 

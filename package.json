@@ -21,5 +21,13 @@
     "sqlite-fts5",
     "nebula",
     "cli"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/daosrc/dao-nebula-memory.git"
+  },
+  "homepage": "https://github.com/daosrc/dao-nebula-memory#readme",
+  "bugs": {
+    "url": "https://github.com/daosrc/dao-nebula-memory/issues"
+  }
 }

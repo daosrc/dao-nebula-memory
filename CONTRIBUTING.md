@@ -1,6 +1,6 @@
 # 参与贡献
 
-欢迎提交 issue 或 PR。提交前请先确认：
+欢迎提交 [issue](https://github.com/daosrc/dao-nebula-memory/issues) 或 PR。提交前请先确认：
 
 ## 开发环境
 

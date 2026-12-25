@@ -25,5 +25,14 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/daosrc/dao-nebula-memory.git",
+    "directory": "packages/web"
+  },
+  "homepage": "https://github.com/daosrc/dao-nebula-memory#readme",
+  "bugs": {
+    "url": "https://github.com/daosrc/dao-nebula-memory/issues"
   }
 }

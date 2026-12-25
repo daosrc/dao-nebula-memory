@@ -29,5 +29,14 @@
   "description": "Core library for Dao Nebula Memory: redaction, file-first records, FTS5 search, consolidation, bundles.",
   "publishConfig": {
     "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/daosrc/dao-nebula-memory.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://github.com/daosrc/dao-nebula-memory#readme",
+  "bugs": {
+    "url": "https://github.com/daosrc/dao-nebula-memory/issues"
   }
 }

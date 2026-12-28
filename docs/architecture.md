@@ -20,7 +20,7 @@
 - `@dao-nebula/core`：无框架依赖，仅依赖 `yaml`；SQLite 用 Node 内置 `node:sqlite`（`DatabaseSync`）。
 - `@dao-nebula/cli`（bin `dn`）：手写参数解析（`args.ts`）、命令分发（`index.ts`）、launchd 管理（`scheduler.ts`）。
 - `@dao-nebula/mcp`（bin `dn-mcp`）：`@modelcontextprotocol/server` v2 的 `McpServer` + `serveStdio` + zod v4。
-- `@dao-nebula/web`：`node:http` 服务（`server.ts`）+ `public/` 原生静态前端（零构建、Canvas 力导向图）。
+- `@dao-nebula/web`：`node:http` 服务（`server.ts`）+ `public/` 原生静态前端（零构建、Canvas 2D 自实现 3D 星系图）。
 
 全部 ESM + NodeNext，`tsconfig.base.json` 开启 strict，构建即产物 `dist/`。
 
@@ -99,14 +99,17 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 
 ## 9. 管理页服务（web）
 
-- `startWebServer({workspace?, port?, host?='127.0.0.1', globalOnly?})`：端口被占用时自动尝试 `port+1 … +19`；`/api/*` 返回 JSON；静态文件映射 `/`、`/app.js`、`/style.css`。`dn ui` 启动后默认调用系统 opener 打开链接（`--no-open` 禁用）。
+- `startWebServer({workspace?, port?, host?='127.0.0.1', globalOnly?})`：端口被占用时自动尝试 `port+1 … +19`；`/api/*` 返回 JSON；静态文件映射 `/`、`/index.html`、`/app.js`、`/style.css`、`/nebula.js`、`/nebula.css`、`/logo.svg`。`dn ui` 启动后默认调用系统 opener 打开链接（`--no-open` 禁用）。
 - 记忆库目录（catalog）：当前项目库（`store=project`）+ `~/.dao-nebula/projects.json` 中已登记且存在的其他项目（`store=project:<abs store dir>`）+ 全局库（`store=global`），按目录去重；`store=all` 聚合全部已有库。`/api/overview` 返回 `catalog` 与 `defaultStore`：当前项目库有记录则默认项目库，否则默认全局库。旧 `scope=project|global|all` 参数继续兼容。
-- 页面顶部下拉可在任意位置切换当前项目、其他已登记项目、全局库或全部记忆库；切换后 graph / records / proposals / journal / consolidate 都按所选 `store` 请求。
-- `GET /api/graph` 直接返回 `buildGraph` 结果；前端在浏览器内完成过滤（kind/status/私密/搜索/时间回放）、力导向模拟与绘制：
-  - 节点：record 半径 `6.5 + importance*1.8 + pinned*2`，状态影响透明度；tag 菱形、session 圆点只保留与可见记录相连的。
-  - 边：supersedes 粉色发光直线、tag 灰色细线、session 蓝色虚线。
-  - 交互：自实现指针事件（拖拽节点、平移、双指/滚轮缩放、双击复位、悬停提示），`requestAnimationFrame` 循环，模拟 `alpha` 衰减到 0 后停止重绘计算（星空仍渲染）。
-  - 时间回放：`timeline` 0–100 映射到最早记录时间至 now，过滤 `created_at/valid_from/valid_to` 并隐藏 pending/archived。
+- 页面顶部下拉可在任意位置切换当前项目、其他已登记项目、全局库或全部记忆库；切换后 graph / records / proposals / journal / consolidate 都按所选 `store` 请求。记录详情、历史、记录动作与提案动作会在所有已知库中按 id 查找。
+- 静态资源：`/`、`/index.html`、`/app.js`、`/style.css`、`/nebula.js`、`/nebula.css`、`/logo.svg`；前端由 `app.js`（数据获取、记忆库下拉、列表/待审/整合记录、详情操作）与 `nebula.js`（`window.createNebulaGalaxy`）组成，无打包器、无框架、无 WebGL/外部图形库。
+- 3D 星云图（`nebula.js`，在 Canvas 2D context 上自实现透视投影）：
+  - 模型：`buildGraph` 返回 record / tag / session 节点与 `supersedes` / `tag` / `session` 边；`buildModel` 计算基础半径：record `1.9 + importance*0.46 + (pinned?0.4:0)`，tag/session 随连接度增长。
+  - 布局：X/Z 盘面 + Y 厚度的 4 条旋臂（内径 158、外径 486、扭转 5.15）；标签星团按热度从内到外分布在旋臂上；带标签的记录围绕主标签星团做高斯散布（多标签时向次标签轻微牵引）；无标签记录落在外围晕环（球面或盘面）；会话星团取关联记录坐标质心。位置由固定种子 PRNG 与记录 id 哈希确定，并缓存于 `positionCache`，重新加载图数据时保持稳定。
+  - 投影：yaw / pitch / roll 旋转 + 透视投影（相机距离 2000，基础缩放 0.55，缩放 0.55–3.6），深度决定透明度和大小；宽屏时根据左侧过滤面板与右侧详情面板平移中心点；支持指针视差、自动旋转（速度可调）与拖拽 yaw/pitch。
+  - 渲染：深空渐变背景 + 闪烁星点；核心/星云气体/尘埃用 `lighter` 叠加，节点核心用 `source-over` 保留色相；节点按深度从远到近绘制；边按 tag/session/supersede 分组批量描边；置顶金色环、待审核琥珀色脉冲虚线环、已替代/归档降低透明度。
+  - 聚焦与过滤：选中记录沿 supersede 边双向 BFS 找完整演变链，再找相邻标签/会话星团及其关联记录，压暗其余节点（背景 0.56）并只高亮聚焦子图（最多 11 个关联标签）；选中星团显示直接成员；搜索按标题/标签/类型匹配并压暗非匹配；时间回放把 0–100 映射到最早 `created_at` 至 now，过滤未来 `created_at/valid_from`、已过 `valid_to` 及 pending/archived。
+  - 交互与性能：`requestAnimationFrame` 循环；`setActive(false)` 在切到其他 tab 时停止场景计算；ResizeObserver 处理画布尺寸与 DPR；拖拽旋转、滚轮缩放（0.55–3.6）、双击/`R` 复位、点击空白/`Esc` 取消聚焦、`F` 切换过滤面板、随机聚焦、切换记忆库重新 `setData` 并保留仍可见的选中节点。
 - 详情面板在 `GET /api/records/:id` 后渲染完整元数据、去敏统计、正文、标签、历史链与操作按钮；操作后 `refreshAll()` 重新拉取所有视图数据。
 - 写操作：记录动作统一 `POST /api/records/:id/action`（approve/reject 仅允许 `pending_review`）；提案动作 `POST /api/proposals/:id/action`；`POST /api/consolidate` 运行整合并刷新 workspace（LLM 是否启用由服务端环境决定；`globalOnly` 模式不使用 LLM）。
 
@@ -120,7 +123,7 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 
 ```
 OpenCode 会话事件
-  prompt ──► 插件收集用户文本 ──► dn recall（本地 FTS/规则，无 LLM）─► pendingRecall
+  prompt ──► 插件收集用户文本 ──► dn recall（英文词 + 中文 2/3-gram 打分，无 LLM）─► pendingRecall
   context（仅当 pendingRecall 存在）──► system context 追加 ≤budget tokens、≤limit 条，注入后清空并记录已注入 id
   idle / compacted / deleted ──► 插件把最近 6 条用户消息 + 5 条助手文本 JSON 经 stdin 交给 dn capture
        ├─ extractExplicitMemories：只匹配持久线索（记住/以后都/约定/决定/remember/from now on/...），跳过问句

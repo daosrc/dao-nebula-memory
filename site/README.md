@@ -1,6 +1,6 @@
 # Dao Nebula Memory 宣传站点
 
-零构建的静态单页站点，源码全部在 `site/`，可直接托管在任意静态服务器或 GitHub Pages。页面节奏参考 memorybear.ai，但所有功能描述与数字都来自本仓库的真实实现和 `nebula-graph-test` 测试库。
+零构建的静态双语站点，源码全部在 `site/`（中文首页 `index.html`，英文版 `en/index.html`），可直接托管在任意静态服务器或 GitHub Pages。页面节奏参考 memorybear.ai，但所有功能描述与数字都来自本仓库的真实实现和 `nebula-graph-test` 测试库。页眉的语言切换在桌面端直接显示，窄屏下收进导航菜单；两版共用同一套样式、脚本与星云渲染器，仅文案和少量界面提示按页面 `lang` 属性区分。
 
 ## 本地预览
 
@@ -13,9 +13,10 @@ python3 -m http.server 8137 --directory site
 
 | 路径 | 作用 |
 | --- | --- |
-| `index.html` | 单页结构：Hero + 3D 星云、指标、核心价值、能力网格、工作流、自动记忆插件、接入方式、管理页、使用场景、隐私与脱敏、快速开始、边界与页脚 |
-| `assets/styles.css` | 全部样式（含响应式与 `prefers-reduced-motion`） |
-| `assets/site.js` | 导航、复制命令、统计数字回填、星云初始化，以及星云交互区事件转发与说明条显隐 |
+| `index.html` | 中文单页结构：Hero + 3D 星云、指标、核心价值、能力网格、工作流、自动记忆插件、接入方式、管理页、使用场景、隐私与脱敏、快速开始、边界与页脚 |
+| `en/index.html` | 英文版单页，与中文版共用 `assets/` 资源（脚本与样式通过 `../assets/` 引用） |
+| `assets/styles.css` | 全部样式（含响应式、英文版字号适配、语言切换与 `prefers-reduced-motion`） |
+| `assets/site.js` | 导航、复制命令、统计数字回填、星云初始化，以及星云交互区事件转发、说明条显隐；界面提示按页面语言切换 |
 | `assets/nebula.js` | 复制自 `packages/web/public/nebula.js`，与 dashboard 共用同一套 3D 星云渲染器；通过 `embed: true` 启用嵌入模式 |
 | `assets/graph-data.js` | 由 `scripts/snapshot-graph.mjs` 生成的脱敏 graph-only 数据快照，不含真实标题、标签名、会话名、时间戳、正文或原始 metadata |
 | `assets/logo.svg` | 从 `packages/web/public/logo.svg` 复制 |
@@ -54,7 +55,7 @@ node --disable-warning=ExperimentalWarning site/scripts/snapshot-graph.mjs /path
 
 ## 部署到 GitHub Pages
 
-仓库内已提供 `.github/workflows/pages.yml`：在 `site/**` 或工作流文件变更推送到 `main` 时，以及手动 `workflow_dispatch` 时，构建静态产物并部署。
+仓库内已提供 `.github/workflows/pages.yml`：在 `site/**` 或工作流文件变更推送到 `main` 时，以及手动 `workflow_dispatch` 时，构建静态产物（中文首页、`en/` 英文版与 `assets/`）并部署。
 
 首次使用前需要在 GitHub 仓库中启用 Pages：
 

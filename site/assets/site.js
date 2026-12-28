@@ -3,6 +3,18 @@
 
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const IS_EN = (document.documentElement.lang || '').toLowerCase().startsWith('en');
+  const STR = IS_EN
+    ? {
+        navOpen: 'Open navigation', navClose: 'Close navigation',
+        copied: 'Copied ✓', copyFailed: 'Copy failed',
+        graphFailed: 'Failed to load galaxy data',
+      }
+    : {
+        navOpen: '展开导航', navClose: '收起导航',
+        copied: '已复制 ✓', copyFailed: '复制失败',
+        graphFailed: '星云数据加载失败',
+      };
 
   // ───────────────────────── mobile navigation ─────────────────────────
   function setupNav() {
@@ -12,7 +24,7 @@
     const setOpen = (open) => {
       nav.classList.toggle('open', open);
       toggle.setAttribute('aria-expanded', String(open));
-      toggle.setAttribute('aria-label', open ? '收起导航' : '展开导航');
+      toggle.setAttribute('aria-label', open ? STR.navClose : STR.navOpen);
     };
     toggle.addEventListener('click', () => setOpen(!nav.classList.contains('open')));
     nav.addEventListener('click', (e) => {
@@ -37,7 +49,7 @@
     const original = btn.textContent;
     let timer = null;
     const done = (ok) => {
-      btn.textContent = ok ? '已复制 ✓' : '复制失败';
+      btn.textContent = ok ? STR.copied : STR.copyFailed;
       clearTimeout(timer);
       timer = setTimeout(() => { btn.textContent = original; }, 1900);
     };
@@ -78,16 +90,44 @@
     });
   }
 
+  // The anonymized snapshot keeps Chinese kind labels; translate them on the English page.
+  const NODE_LABEL_EN = [
+    ['🔒 私密条目', '🔒 Private entry'],
+    ['流程', 'Procedure'],
+    ['交接', 'Handoff'],
+    ['情景', 'Episode'],
+    ['事实', 'Fact'],
+    ['约束', 'Constraint'],
+    ['决策', 'Decision'],
+    ['踩坑', 'Pitfall'],
+    ['笔记', 'Note'],
+    ['偏好', 'Preference'],
+    ['标签', 'Tag'],
+    ['会话', 'Session'],
+  ];
+  function localizeGraphLabels(graph) {
+    for (const node of graph.nodes || []) {
+      if (typeof node.label !== 'string') continue;
+      for (const [zh, en] of NODE_LABEL_EN) {
+        if (node.label.startsWith(`${zh} `)) {
+          node.label = en + node.label.slice(zh.length);
+          break;
+        }
+      }
+    }
+  }
+
   // ───────────────────────── 3D galaxy (embed-only mode) ─────────────────────────
   function setupGalaxy() {
     const canvas = $('#promo-nebula');
     const snapshot = window.NEBULA_GRAPH;
     if (!canvas || !snapshot || !snapshot.graph || typeof window.createNebulaGalaxy !== 'function') {
       const loading = $('#promo-loading');
-      if (loading) loading.textContent = '星云数据加载失败';
+      if (loading) loading.textContent = STR.graphFailed;
       return null;
     }
     const graph = snapshot.graph;
+    if (IS_EN) localizeGraphLabels(graph);
     applyStats(graph);
 
     const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

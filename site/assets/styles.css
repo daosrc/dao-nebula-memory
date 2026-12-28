@@ -134,6 +134,15 @@ code {
 .btn-ghost:hover { border-color: var(--border-strong); color: #fff; }
 .btn-nav { min-height: 38px; padding: 0 16px; font-size: 13px; }
 .btn-small { min-height: 38px; padding: 0 16px; font-size: 13px; }
+.lang-switch {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 38px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(13, 9, 31, 0.62);
+  color: #ded8f5; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.06em;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+.lang-switch:hover { border-color: var(--border-strong); color: #fff; background: rgba(25, 19, 58, 0.8); }
+.nav-lang { display: none; }
 
 /* ───────── shared typography ───────── */
 .kicker {
@@ -225,6 +234,11 @@ code {
 .hero-mini dt { font-size: 10.5px; color: var(--dim); margin-bottom: 4px; letter-spacing: 0.03em; }
 .hero-mini dd { margin: 0; font-size: 13.5px; font-weight: 650; color: #e4def9; }
 .hero-mini dd code { font-size: 11.5px; padding: 2px 5px; }
+html[lang="en"] .hero h1 {
+  font-size: clamp(2.25rem, 3.9vw, 3.6rem);
+  line-height: 1.09; letter-spacing: -0.035em;
+}
+html[lang="en"] .hero-lead { line-height: 1.8; }
 
 /* Only the right-hand zone of the hero drives the galaxy. The copy layers above it
    but lets pointer events fall through except on its own links and buttons. */
@@ -563,6 +577,14 @@ code {
   }
   .nav-links.open a { padding: 11px 12px; border-radius: 10px; font-size: 14px; }
   .nav-links.open a:hover { background: rgba(167, 139, 250, 0.1); }
+  .nav-links.open .nav-lang {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 6px; padding: 12px 12px 6px;
+    border-top: 1px solid rgba(166, 149, 255, 0.14); border-radius: 0;
+    color: #8fe9f7; font-family: var(--mono); font-size: 12px; letter-spacing: 0.05em;
+  }
+  .nav-links.open .nav-lang:hover { background: transparent; color: #fff; }
+  .lang-switch-top { display: none; }
   .hero { padding: 44px 0 52px; }
   .hero-copy { max-width: 600px; }
   .galaxy-vignette {
@@ -602,6 +624,16 @@ code {
   .hero-lead { margin: 16px 0 20px; line-height: 1.78; }
   .hero-chips { margin-top: 18px; }
   .hero-mini { margin-top: 20px; padding-top: 14px; }
+  html[lang="en"] .hero-mini { display: none; }
+}
+@media (min-width: 1021px) and (max-width: 1140px) and (max-height: 820px) {
+  html[lang="en"] .hero-mini { display: none; }
+}
+@media (min-width: 721px) and (max-width: 1140px) and (max-height: 840px) {
+  html[lang="en"] .hero-chips { display: none; }
+}
+@media (min-width: 1141px) and (max-height: 680px) {
+  html[lang="en"] .hero-chips { display: none; }
 }
 @media (max-width: 720px) {
   .container { width: min(100% - 36px, var(--maxw)); }
@@ -615,6 +647,7 @@ code {
     padding: 34px 0 0;
   }
   .hero-copy { max-width: none; padding-bottom: 30vh; }
+  html[lang="en"] .hero h1 { font-size: clamp(1.95rem, 8.7vw, 2.65rem); }
   .hero h1 { font-size: clamp(2.15rem, 10.5vw, 3rem); }
   .hero-lead { font-size: 15.5px; margin-bottom: 24px; }
   .hero-chips, .hero-mini { display: none; }
@@ -622,8 +655,12 @@ code {
   .galaxy-vignette {
     background: linear-gradient(180deg, rgba(5, 3, 15, 0.97) 0%, rgba(5, 3, 15, 0.94) 44%, rgba(5, 3, 15, 0.88) 58%, rgba(5, 3, 15, 0.5) 68%, rgba(5, 3, 15, 0.08) 80%, rgba(5, 3, 15, 0.66) 100%);
   }
-  .galaxy-topbar { top: auto; right: 18px; bottom: 194px; }
-  .galaxy-footer { left: 18px; right: 18px; bottom: 16px; padding: 12px 14px; }
+  .galaxy-hud {
+    display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: 10px;
+    padding: 0 18px 16px;
+  }
+  .galaxy-topbar, .galaxy-footer { position: static; left: auto; right: auto; bottom: auto; }
+  .galaxy-footer { width: 100%; padding: 12px 14px; }
   .galaxy-hint { white-space: normal; }
   .galaxy-caption { font-size: 11px; line-height: 1.6; }
   .value-grid, .feature-grid, .usecase-grid, .integration-grid, .workflow-grid { grid-template-columns: minmax(0, 1fr); }
@@ -652,6 +689,14 @@ code {
   .code-block { padding: 18px 16px; }
   .code-block code { font-size: 11.2px; }
   .panel-title { font-size: 10.2px; }
+}
+@media (max-width: 380px) {
+  .galaxy-topbar { display: none; }
+  .hero-copy { padding-bottom: max(calc(30vh + 40px), 260px); }
+}
+@media (max-width: 340px) {
+  .galaxy-hint, .galaxy-caption { display: none; }
+  .hero-copy { padding-bottom: 30vh; }
 }
 @media (max-width: 420px) {
   .hero-cta .btn, .final-actions .btn { width: 100%; }

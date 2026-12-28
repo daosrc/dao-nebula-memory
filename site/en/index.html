@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dao Nebula Memory · Cross-Session Long-Term Memory for Coding Agents</title>
+    <meta name="description" content="Dao Nebula Memory is an open-source long-term memory system for coding agents: file-first, unified redaction, temporal supersede, CLI + MCP + OpenCode auto-memory plugin, and a 3D galaxy view." />
+    <meta name="theme-color" content="#05030f" />
+    <link rel="icon" type="image/svg+xml" href="../assets/logo.svg" />
+    <link rel="alternate" hreflang="zh-CN" href="../" />
+    <link rel="alternate" hreflang="en" href="./" />
+    <link rel="alternate" hreflang="x-default" href="../" />
+    <link rel="stylesheet" href="../assets/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="container nav-shell">
+        <a class="brand" href="#top" aria-label="Dao Nebula Memory home">
+          <img class="brand-logo" src="../assets/logo.svg" alt="" width="34" height="34" />
+          <span class="brand-text">Dao Nebula Memory</span>
+          <span class="brand-sub">Rice Long-Term Memory Cloud</span>
+        </a>
+
+        <nav class="nav-links" id="primary-nav" aria-label="Main navigation">
+          <a href="#why">Why</a>
+          <a href="#features">Features</a>
+          <a href="#workflow">Workflow</a>
+          <a href="#auto">Auto Memory</a>
+          <a href="#integrate">Integrations</a>
+          <a href="#security">Security</a>
+          <a href="#quickstart">Quick Start</a>
+          <a class="nav-lang" href="../" lang="zh-CN" hreflang="zh-CN">中文</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open navigation" aria-controls="primary-nav" aria-expanded="false">
+            <span></span><span></span><span></span>
+          </button>
+          <a class="lang-switch lang-switch-top" href="../" lang="zh-CN" hreflang="zh-CN" aria-label="切换到中文">中文</a>
+          <a class="btn btn-ghost btn-nav" href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-1.9c-3.13.68-3.79-1.5-3.79-1.5-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.68.08-.68 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.64 0c2.15-1.46 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.64 5.27-5.15 5.55.4.35.76 1.04.76 2.1v3.12c0 .3.2.65.78.54A11.2 11.2 0 0 0 12 .8Z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section class="hero" id="top">
+        <div class="hero-galaxy" aria-hidden="true">
+          <canvas id="promo-nebula"></canvas>
+          <div class="galaxy-vignette"></div>
+        </div>
+        <div id="promo-loading" class="galaxy-loading">✦ Generating galaxy…</div>
+        <div id="promo-tooltip" class="galaxy-tooltip hidden" role="status"></div>
+
+        <div class="hero-galaxy-hit" id="promo-nebula-hit" tabindex="0" role="img" aria-label="3D memory galaxy demo: move the pointer over the right side of the galaxy to hover labels, drag to rotate, scroll to zoom, and double-click to reset"></div>
+
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="eyebrow-dot"></span> FOR CODING AGENTS · OPEN SOURCE · MIT</div>
+            <h1>Let coding agents<br /><span class="grad-text">remember what matters.</span></h1>
+            <p class="hero-lead">
+              Dao Nebula Memory writes cross-session memory into your repository, so agents remember every convention, decision, and pitfall: <code>.dao-nebula/</code> is readable, reviewable, committable Markdown and JSONL. CLI, MCP, OpenCode auto-capture, and the 3D galaxy view share the same facts—local by default.
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="#quickstart">Quick Start <span aria-hidden="true">→</span></a>
+              <a class="btn btn-outline" href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+            </div>
+            <ul class="hero-chips" aria-label="Product surfaces">
+              <li><span class="chip-dot cyan"></span>CLI <code>dn</code></li>
+              <li>MCP <code>dao_nebula_*</code></li>
+              <li>OpenCode plugin</li>
+              <li>3D galaxy view</li>
+            </ul>
+            <dl class="hero-mini">
+              <div><dt>Required external services</dt><dd>0</dd></div>
+              <div><dt>Default storage</dt><dd><code>&lt;repo&gt;/.dao-nebula/</code></dd></div>
+              <div><dt>Auto-recall budget</dt><dd>≤ 240 tokens</dd></div>
+            </dl>
+          </div>
+        </div>
+
+        <div class="galaxy-hud">
+          <div class="galaxy-topbar">
+            <span class="live-pill"><span class="live-dot"></span>LIVE · 3D GALAXY VIEW</span>
+            <span class="galaxy-source">DATA · graph-test</span>
+          </div>
+          <div class="galaxy-footer">
+            <div class="galaxy-meta">
+              <div class="galaxy-stats">
+                <span><strong data-stat="records">1,320</strong> memories</span>
+                <span><strong data-stat="tags">85</strong> tag clusters</span>
+                <span><strong data-stat="sessions">108</strong> session trails</span>
+              </div>
+              <span class="galaxy-hint">Drag to rotate · Scroll to zoom · Hover for labels</span>
+            </div>
+            <p class="galaxy-caption">Demo data comes from the <code>nebula-graph-test</code> store (25 <code>private</code> records are hidden by default, just like the dashboard); record titles, tags, and session names are anonymized. The same 3D galaxy renderer is reused with only the galaxy, rotation, zoom, and label hover enabled.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Metrics strip -->
+      <section class="metrics" aria-label="Key numbers">
+        <div class="container metrics-grid">
+          <div class="metric">
+            <strong>0</strong>
+            <span class="metric-label">Required external services</span>
+            <p>Optionally connect any OpenAI-compatible LLM via environment variables; everything else runs locally.</p>
+          </div>
+          <div class="metric">
+            <strong data-stat="records">1,320</strong>
+            <span class="metric-label">graph-test memories</span>
+            <p>The demo snapshot is anonymized; 85 tag clusters, 108 session trails, 9 memory kinds, and the graph structure all come from the real test store.</p>
+          </div>
+          <div class="metric">
+            <strong>9</strong>
+            <span class="metric-label">Memory kinds</span>
+            <p>Fact, preference, decision, constraint, pitfall, procedure, handoff, episode, and note—each with status and importance.</p>
+          </div>
+          <div class="metric">
+            <strong>240</strong>
+            <span class="metric-label">Auto-recall token cap</span>
+            <p>Each prompt is scored locally; context is injected only on a hit, up to 3 records by default, excluding IDs already injected in the turn.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Why -->
+      <section class="section" id="why">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">01 · WHY MEMORY</span>
+            <h2>Context windows cannot hold long projects,<br />and memory should not be a black box.</h2>
+            <p>Coding agents do not lack reasoning within a single conversation. They lack a way to remember team conventions, past decisions, and pitfalls the next time they sit down.</p>
+          </div>
+          <div class="value-grid">
+            <article class="value-card glass">
+              <div class="value-top"><span class="value-num">01</span><span class="value-icon">◌</span></div>
+              <h3>Sessions end. Conventions should not.</h3>
+              <p>When a session goes idle, compacts, or is deleted, ordinary context leaves no durable record of conventions. The plugin extracts only sentences with explicit persistence cues from user messages and stores them as searchable records.</p>
+              <div class="value-foot"><span>Local rule extraction</span><span>No LLM calls</span></div>
+            </article>
+            <article class="value-card glass">
+              <div class="value-top"><span class="value-num">02</span><span class="value-icon">⇄</span></div>
+              <h3>Conclusions change. History should not be overwritten.</h3>
+              <p>A new conclusion <code>supersede</code>s the old one: the previous record keeps <code>superseded_by</code> and <code>valid_to</code>, so you can inspect the full evolution chain and replay what was true at any point in time.</p>
+              <div class="value-foot"><span>append-only</span><span>Temporal &amp; auditable</span></div>
+            </article>
+            <article class="value-card glass">
+              <div class="value-top"><span class="value-num">03</span><span class="value-icon">⌂</span></div>
+              <h3>Memory should travel with the repository.</h3>
+              <p>The canonical data is Markdown and append-only JSONL; SQLite is just a rebuildable index. Memories can be committed with code, reviewed in PRs, and migrated to another machine as a bundle.</p>
+              <div class="value-foot"><span>Diff-friendly</span><span>Portable</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section class="section section-tight" id="features">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">02 · CORE CAPABILITIES</span>
+            <h2>A memory infrastructure built for coding agents</h2>
+            <p>Not another vector database—memory writing, redaction, retrieval, review, and consolidation are built into the workflow developers already use.</p>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card glass">
+              <div class="feature-icon cyan">✦</div>
+              <h3>File-first · The repo is the memory store</h3>
+              <p>Writes go to <code>&lt;repo&gt;/.dao-nebula/</code> by default. Deleting <code>index.sqlite</code> and <code>cache/</code> loses no memories; the next search rebuilds the index from Markdown.</p>
+              <div class="feature-tags"><span>records/*.md</span><span>journal/*.jsonl</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon pink">⇄</div>
+              <h3>Temporal facts · supersede</h3>
+              <p>Unspecified fields inherit from the previous entry; the old entry becomes <code>superseded</code> instead of being physically deleted. <code>dn history</code> and the galaxy view both expose the evolution chain in either direction.</p>
+              <div class="feature-tags"><span>valid_from / valid_to</span><span>asOf replay</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon rose">⌁</div>
+              <h3>One redaction gate</h3>
+              <p>CLI, MCP, inbox, bundle import, proposal application, and auto-capture share the same gate. Secrets and tokens are replaced with placeholders before hitting disk; raw sensitive text never lands.</p>
+              <div class="feature-tags"><span>7 rule types</span><span>category counts only</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon amber">◎</div>
+              <h3>Consolidation proposes · Humans stay in the loop</h3>
+              <p>TTL archiving is deterministic; heuristic dedupe and LLM output only create proposals for review. Nothing changes until approved, then the result is written to the journal—never a silent rewrite of long-term facts.</p>
+              <div class="feature-tags"><span>merge / supersede</span><span>add / archive</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon blue">⌘</div>
+              <h3>On-demand · Never force-injected</h3>
+              <p>Memories are not stuffed into every conversation. CLI, MCP tools, idle jobs, or the optional auto-memory plugin read and write when needed; it coexists with MCP servers such as <code>agentmemory</code>.</p>
+              <div class="feature-tags"><span>dao_nebula_*</span><span>dao-nebula://</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon violet">✧</div>
+              <h3>3D galaxy view · Cross-project dashboard</h3>
+              <p>A hand-built Canvas 2D 3D perspective galaxy with no bundler, WebGL, or external graphics library. Tag clusters, session trails, and supersede chains are visualized with filtering, focus, and timeline replay.</p>
+              <div class="feature-tags"><span>dn ui</span><span>127.0.0.1</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workflow -->
+      <section class="section workflow" id="workflow">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">03 · HOW IT WORKS</span>
+            <h2>From one session to the next action</h2>
+            <p>Capture, storage, recall, and consolidation form a loop. Every step is deliberately conservative: redact first, inject only on a hit, and let consolidation propose rather than overwrite.</p>
+          </div>
+          <ol class="workflow-grid">
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">01</span><span class="step-icon cyan">↓</span></div>
+              <h3>Capture</h3>
+              <p>When a session is <code>idle / compacted / deleted</code>, the plugin passes recent messages to the local <code>dn capture</code> over stdin. It extracts only explicit conventions and maintains one rolling <code>episode</code> digest per session.</p>
+              <code class="step-code">dn capture --stdin</code>
+            </li>
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">02</span><span class="step-icon pink">◇</span></div>
+              <h3>Store</h3>
+              <p>Everything is redacted before writing: first <code>records/&lt;id&gt;.md</code>, then an append to the journal. The first write initializes and registers the project store automatically—no prior <code>dn init</code> needed.</p>
+              <code class="step-code">records/*.md + journal/*.jsonl</code>
+            </li>
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">03</span><span class="step-icon blue">↺</span></div>
+              <h3>Recall</h3>
+              <p>On every prompt, <code>dn recall</code> runs locally: English terms plus Chinese 2/3-grams are scored, and only results above the threshold enter the next system context—≤240 tokens and ≤3 records by default.</p>
+              <code class="step-code">dn recall / dn context</code>
+            </li>
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">04</span><span class="step-icon amber">✦</span></div>
+              <h3>Consolidate</h3>
+              <p>Expiry archiving, inbox summaries, heuristic dedupe, optional LLM proposals, and profile refresh all run in <code>consolidate</code>. Proposals wait for review; facts change only after approval.</p>
+              <code class="step-code">dn consolidate --no-llm</code>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Auto memory -->
+      <section class="section" id="auto">
+        <div class="container auto-grid">
+          <div class="auto-copy">
+            <span class="kicker">04 · OPENCODE AUTO-MEMORY</span>
+            <h2>Low-cost automatic memory:<br />rules first, injected on demand.</h2>
+            <p class="section-lead">The plugin uses OpenCode V2 event subscriptions plus <code>prompt</code> and <code>context</code> hooks. It makes no LLM calls, no network requests, and starts no web service—it only sends a few recent messages to the local CLI.</p>
+            <ul class="check-list">
+              <li><strong>Auto-capture</strong>: recognizes only sentences with explicit persistence cues (remember / from now on / we decided / 记住 / 以后都…), skipping questions, <code>/</code> commands, code blocks, and ordinary task instructions.</li>
+              <li><strong>Auto-recall</strong>: scores each prompt locally; injects nothing when there is no hit; excludes IDs already injected in this session; handles mixed Chinese/English prompts.</li>
+              <li><strong>Auto-consolidation</strong>: after captures change and a 5-minute cooldown passes, runs <code>dn consolidate --no-llm --quiet --scope project</code>.</li>
+              <li><strong>Session digest</strong>: keeps one rolling <code>episode</code> per session and updates it via <code>supersede</code> when content changes, so session records never pile up.</li>
+            </ul>
+            <div class="env-chips" aria-label="Plugin environment variables">
+              <code>DAO_NEBULA_AUTO_CAPTURE=0</code>
+              <code>DAO_NEBULA_AUTO_RECALL=0</code>
+              <code>DAO_NEBULA_RECALL_BUDGET=240</code>
+              <code>DAO_NEBULA_RECALL_LIMIT=3</code>
+              <code>DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES=5</code>
+            </div>
+          </div>
+
+          <aside class="auto-panel glass" aria-label="Auto-memory event flow illustration">
+            <div class="panel-head">
+              <span class="panel-dots"><i></i><i></i><i></i></span>
+              <span class="panel-title">opencode · dao-nebula-memory plugin</span>
+              <span class="panel-badge">local</span>
+            </div>
+            <div class="event-flow">
+              <div class="event-row">
+                <span class="event-tag cyan">prompt</span>
+                <div><strong>User sends a message</strong><code>dn recall &lt;query&gt; --budget 240 --limit 3</code></div>
+                <span class="event-result">Injected only on hit</span>
+              </div>
+              <div class="event-row">
+                <span class="event-tag violet">context</span>
+                <div><strong>Next system context</strong><code>append ≤240 tokens · record injectedIds</code></div>
+                <span class="event-result">No hit, no injection</span>
+              </div>
+              <div class="event-row">
+                <span class="event-tag pink">idle</span>
+                <div><strong>Session idle / compacted / deleted</strong><code>dn capture --stdin (600ms debounce)</code></div>
+                <span class="event-result">Local rules only</span>
+              </div>
+              <div class="event-row">
+                <span class="event-tag amber">cooldown</span>
+                <div><strong>Consolidate after cooldown</strong><code>dn consolidate --no-llm --quiet</code></div>
+                <span class="event-result">Proposals only</span>
+              </div>
+            </div>
+            <div class="auto-panel-foot">
+              <div><strong>0</strong><span>LLM calls</span></div>
+              <div><strong>0</strong><span>Network requests</span></div>
+              <div><strong>0</strong><span>Resident services</span></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Integrations -->
+      <section class="section section-tight" id="integrate">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">05 · INTEGRATIONS</span>
+            <h2>Plug into your workflow, not a single chat session</h2>
+            <p>One repository, one memory store: use the CLI by hand, MCP from your agent, the auto-memory plugin in OpenCode, or migrate with a bundle alone.</p>
+          </div>
+          <div class="integration-grid">
+            <article class="integration-card glass">
+              <div class="integration-head">
+                <span class="integration-mark cyan">›_</span>
+                <div><h3>CLI <code>dn</code></h3><span>Single command entry point · pipes and --json supported</span></div>
+              </div>
+              <p>Writing, searching, superseding, handoff, consolidation, import, and export are all scriptable; the first write creates the store automatically.</p>
+              <pre class="mini-code"><code>dn add "Run build + test before release" --kind procedure --pinned
+dn search "release process"
+dn supersede &lt;id&gt; "Run it automatically in CI" --reason "process upgrade"
+dn context --budget 1500
+dn handoff --auto</code></pre>
+              <div class="integration-foot"><code>dn --help</code><span>Every core command covered</span></div>
+            </article>
+            <article class="integration-card glass">
+              <div class="integration-head">
+                <span class="integration-mark violet">⌘</span>
+                <div><h3>MCP server</h3><span><code>dao-nebula-memory</code> · stdio</span></div>
+              </div>
+              <p>A dedicated server name and tool namespace; it can run alongside <code>agentmemory</code>. Every tool accepts <code>cwd</code> to target a repository.</p>
+              <pre class="mini-code"><code>dn mcp-config              # OpenCode V2 shape
+# 8 tools
+dao_nebula_context  dao_nebula_search
+dao_nebula_get      dao_nebula_history
+dao_nebula_add      dao_nebula_supersede
+dao_nebula_handoff  dao_nebula_consolidate</code></pre>
+              <div class="integration-foot"><span>3 resources</span><code>profile · recent-handoff · config</code></div>
+            </article>
+            <article class="integration-card glass">
+              <div class="integration-head">
+                <span class="integration-mark pink">✦</span>
+                <div><h3>OpenCode plugin</h3><span>Auto-capture · auto-recall · idle consolidation</span></div>
+              </div>
+              <p>One command installs it by linking the plugin directory into OpenCode config and registering it; restart OpenCode to activate, without touching other plugins.</p>
+              <pre class="mini-code"><code>dn plugin install
+dn plugin status
+dn plugin uninstall
+
+# Manual equivalent for debugging
+echo '{"sessionId":"ses_demo","messages":[...]}' \
+  | dn capture --stdin --json
+dn recall "what did we use for auth?" --json</code></pre>
+              <div class="integration-foot"><code>DAO_NEBULA_AUTO_*</code><span>Toggle capture/recall independently</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dashboard -->
+      <section class="section" id="dashboard">
+        <div class="container dashboard-grid">
+          <div class="dashboard-copy">
+            <span class="kicker">06 · LOCAL DASHBOARD</span>
+            <h2>When you need the big picture,<br />open the 3D galaxy dashboard.</h2>
+            <p class="section-lead">The dashboard never starts by default, and does not run with the plugin, MCP server, or idle jobs. Only <code>dn ui</code> starts a temporary local HTTP server, bound to <code>127.0.0.1</code>; <code>Ctrl+C</code> stops it and frees the port.</p>
+            <ul class="check-list">
+              <li><strong>Galaxy view</strong>: node size = importance, color = kind; tag clusters, session trails, and pink supersede chains are visualized with filtering, search highlighting, focus, timeline replay, and a detail panel.</li>
+              <li><strong>Memory list / Review queue / Consolidation log</strong>: review proposals, archive or pin directly, and inspect the event stream in one UI.</li>
+              <li><strong>Cross-project browsing</strong>: the “Store” dropdown at the top lists the current project, other registered projects, the global store, and “All stores”; it follows the launch directory by default and falls back to the global store when the current project is empty.</li>
+              <li><strong>Localhost only</strong>: defaults to <code>http://127.0.0.1:4173</code> and advances the port on conflict; there is no authentication, so never expose it to the public internet or untrusted networks.</li>
+            </ul>
+          </div>
+          <aside class="dashboard-panel glass" aria-label="dn ui dashboard illustration">
+            <div class="terminal-bar">
+              <span class="panel-dots"><i></i><i></i><i></i></span>
+              <code>dn ui --port 4173</code>
+              <span class="terminal-open">Open browser ↗</span>
+            </div>
+            <div class="dash-tabs">
+              <span class="dash-tab active">Galaxy</span>
+              <span class="dash-tab">Memories</span>
+              <span class="dash-tab">Review <b>55</b></span>
+              <span class="dash-tab">Log</span>
+            </div>
+            <div class="dash-body">
+              <div class="dash-store">
+                <span>Store</span>
+                <div class="dash-select">Current project · nebula-graph-test <span>▾</span></div>
+              </div>
+              <div class="dash-tiles">
+                <div class="dash-tile">
+                  <span class="tile-icon cyan">✧</span>
+                  <strong>3D Galaxy</strong>
+                  <p>Rotate / zoom / focus / replay</p>
+                </div>
+                <div class="dash-tile">
+                  <span class="tile-icon violet">☰</span>
+                  <strong>Memory list</strong>
+                  <p>Search, filter by kind or status</p>
+                </div>
+                <div class="dash-tile">
+                  <span class="tile-icon amber">◎</span>
+                  <strong>Review queue</strong>
+                  <p>Proposals and low-confidence records</p>
+                </div>
+                <div class="dash-tile">
+                  <span class="tile-icon pink">≋</span>
+                  <strong>Consolidation log</strong>
+                  <p>Journal events, newest first</p>
+                </div>
+              </div>
+              <div class="dash-note">
+                <span class="live-dot"></span> Listening on <code>127.0.0.1</code> only · No autostart · No tracking scripts
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Use cases -->
+      <section class="section section-tight" id="usecases">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">07 · USE CASES</span>
+            <h2>Built for moments when context needs to be remembered</h2>
+            <p>No stack change required: as long as memory lives in the repository, it travels with the code, the team, and the tools.</p>
+          </div>
+          <div class="usecase-grid">
+            <article class="usecase-card glass">
+              <div class="usecase-label"><span>01 / 03</span><span class="usecase-pill">Long-running tasks</span></div>
+              <h3>Resume a refactor across sessions</h3>
+              <p>Come back to the same repository the next day and see the last decisions, constraints, and handoff first—instead of reconstructing context from chat logs.</p>
+              <div class="usecase-code"><code>dn context --budget 1500</code><span>or <code>dao_nebula_context</code></span></div>
+            </article>
+            <article class="usecase-card glass">
+              <div class="usecase-label"><span>02 / 03</span><span class="usecase-pill">Team collaboration</span></div>
+              <h3>Keep team conventions and pitfalls in the repo</h3>
+              <p>The project store <code>.dao-nebula/</code> can be committed with the code so new conventions and historical changes are reviewed in PRs; updated conclusions keep their evolution chain.</p>
+              <div class="usecase-code"><code>git diff .dao-nebula/records</code><span>Readable, reviewable</span></div>
+            </article>
+            <article class="usecase-card glass">
+              <div class="usecase-label"><span>03 / 03</span><span class="usecase-pill">Multi-tool workflow</span></div>
+              <h3>CLI, MCP, and plugins share one memory store</h3>
+              <p>Your terminal, any MCP client, and the OpenCode plugin read and write the same project store; use a bundle to move it to another machine.</p>
+              <div class="usecase-code"><code>dn export -o ./bundle</code><span><code>dn import ./bundle</code></span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Security -->
+      <section class="section" id="security">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">08 · PRIVACY &amp; SAFETY</span>
+            <h2>Redact before writing.<br />Private stays out by default.</h2>
+            <p>Memory enters the code repository, so privacy is not an add-on—it is the default gate on every write path and a first-class access dimension.</p>
+          </div>
+          <div class="security-grid">
+            <div class="redaction-panel glass">
+              <div class="redaction-head">
+                <span class="redaction-icon rose">⌁</span>
+                <div><h3>Unified redaction gate</h3><p>Implemented in <code>packages/core/src/redact.ts</code>; <code>strict</code> rules replace sensitive fragments before anything reaches disk.</p></div>
+              </div>
+              <div class="redaction-rules">
+                <div class="rule"><code>private_key</code><span>PEM private key block</span><em>⟨redacted:private_key⟩</em></div>
+                <div class="rule"><code>jwt</code><span>Three-part JWT</span><em>⟨redacted:jwt⟩</em></div>
+                <div class="rule"><code>token</code><span>Common prefixes such as sk-, ghp_, AKIA, glpat-</span><em>⟨redacted:token⟩</em></div>
+                <div class="rule"><code>authorization</code><span>Bearer / Basic credentials</span><em>⟨redacted:authorization⟩</em></div>
+                <div class="rule"><code>url_credentials</code><span>postgres://user:pass@host</span><em>⟨redacted:url_credentials⟩</em></div>
+                <div class="rule"><code>credential</code><span>password= / API_KEY= / access_token=</span><em>⟨redacted:credential⟩</em></div>
+                <div class="rule"><code>high_entropy</code><span>High-entropy opaque strings</span><em>⟨redacted:high_entropy⟩</em></div>
+              </div>
+              <p class="panel-note">Leaves ordinary Chinese text and code, type annotations, variable names, git SHAs, <code>mem_…</code> / <code>ses_…</code> IDs, file paths, and dates alone. Audits keep category counts only, never the original text.</p>
+            </div>
+            <div class="security-cards">
+              <article class="security-card glass">
+                <div class="security-icon cyan">✦</div>
+                <h3>One write path</h3>
+                <p>CLI / MCP / inbox / bundle import / proposal application / auto-capture all pass through the same gate; the inbox is redacted before hitting disk, and imports re-redact everything and merge findings.</p>
+              </article>
+              <article class="security-card glass">
+                <div class="security-icon violet">◈</div>
+                <h3><code>sensitivity: private</code></h3>
+                <p>Excluded from search, startup context, auto-recall, and LLM summaries by default; hidden in the galaxy view by default with its title masked as <code>🔒 私密条目</code> (private entry) and left out of tag/session clusters.</p>
+              </article>
+              <article class="security-card glass">
+                <div class="security-icon amber">⌂</div>
+                <h3>Localhost UI &amp; env-only keys</h3>
+                <p>The dashboard listens on <code>127.0.0.1</code> only and has no auth; the LLM API key is read solely from <code>DAO_NEBULA_LLM_API_KEY</code> and is never printed or written to config, repositories, or logs.</p>
+              </article>
+            </div>
+            <div class="security-callout">
+              <strong>Heads up:</strong> The project store <code>.dao-nebula/</code> is committed with git by default, so the body of <code>private</code> records still enters the repository. If content must never be committed, use the global store <code>~/.dao-nebula/</code> or encrypt/ignore it yourself. Redaction is a best effort based on rules and entropy checks, not a substitute for judgment about sensitive content.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick start -->
+      <section class="section" id="quickstart">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">09 · QUICK START</span>
+            <h2>From clone to your first memory</h2>
+            <p>Node.js ≥ 22.5 (for built-in <code>node:sqlite</code>) and pnpm. The first write initializes everything automatically—no need to run <code>dn init</code> first.</p>
+          </div>
+          <div class="quickstart-grid">
+            <div class="quickstart-side">
+              <article class="qs-card glass">
+                <span class="qs-step">01</span>
+                <div><h3>Build and make <code>dn</code> available</h3><p>Install dependencies and build in the repository, then link globally or point an alias at the build output. Replace the path with your actual clone location.</p></div>
+              </article>
+              <article class="qs-card glass">
+                <span class="qs-step">02</span>
+                <div><h3>Use it directly in any git repository</h3><p>The first <code>dn add</code>, <code>dn handoff</code>, <code>dn capture</code>, or MCP write automatically creates and registers <code>&lt;repo&gt;/.dao-nebula/</code> for <code>--all</code> and cross-project dashboard browsing.</p></div>
+              </article>
+              <article class="qs-card glass">
+                <span class="qs-step">03</span>
+                <div><h3>Optional: plugin, dashboard, and MCP</h3><p><code>dn plugin install</code> installs the OpenCode auto-memory plugin; <code>dn ui</code> starts the 3D galaxy dashboard on demand; <code>dn mcp-config</code> prints an MCP config snippet.</p></div>
+              </article>
+              <div class="qs-links">
+                <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.en.md" target="_blank" rel="noopener noreferrer">Full English README ↗</a>
+                <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.md" target="_blank" rel="noopener noreferrer">Chinese README ↗</a>
+                <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">Architecture reference (Chinese) ↗</a>
+              </div>
+            </div>
+
+            <div class="code-window glass">
+              <div class="code-head">
+                <div class="code-title"><span class="panel-dots"><i></i><i></i><i></i></span><span>Terminal · quick start</span></div>
+                <button class="copy-btn" id="copy-quickstart" type="button" data-copy-target="quickstart-code">Copy commands</button>
+              </div>
+              <pre class="code-block" id="quickstart-code"><code><span class="c-comment"># 1. Clone and build</span>
+git clone https://github.com/daosrc/dao-nebula-memory.git
+cd dao-nebula-memory
+pnpm install
+pnpm build
+
+<span class="c-comment"># 2. Make dn available (pick one: global link or alias)</span>
+pnpm --dir packages/cli link --global
+<span class="c-comment"># alias dn="node --disable-warning=ExperimentalWarning /path/to/dao-nebula-memory/packages/cli/dist/index.js"</span>
+
+<span class="c-comment"># 3. Write, search, and hand off in any git repo</span>
+cd /path/to/your/repo
+dn add "Auth now uses an httpOnly cookie." \
+  --kind decision --title "Auth storage" --tags auth,cookie --importance 4
+dn search "auth"
+dn context --budget 1500
+dn handoff --auto
+
+<span class="c-comment"># 4. Optional: auto-memory plugin / 3D dashboard / MCP config</span>
+dn plugin install                          <span class="c-comment"># restart OpenCode to activate</span>
+dn ui                                      <span class="c-comment"># opens http://127.0.0.1:4173</span>
+dn mcp-config                              <span class="c-comment"># OpenCode V2 MCP config</span></code></pre>
+              <div class="code-foot">
+                <span>First write auto-initializes</span><span>Read-only commands work on an empty store</span><span><code>--disable-warning=ExperimentalWarning</code> silences the <code>node:sqlite</code> warning</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Limits -->
+      <section class="section section-tight" id="limits">
+        <div class="container">
+          <div class="boundary-panel glass">
+            <div class="boundary-head">
+              <span class="kicker">10 · DESIGN BOUNDARIES</span>
+              <h2>Honest boundaries</h2>
+              <p>These are deliberate trade-offs in the current version. Stating them plainly is more useful than overselling.</p>
+            </div>
+            <div class="boundary-grid">
+              <div><strong>Auto-capture is conservative</strong><p>Only sentences with explicit persistence cues are captured; implicit agreements are not inferred. Use <code>dn add</code> / MCP for precise writes, or configure an LLM so consolidation proposes changes for review.</p></div>
+              <div><strong>Keyword search, not a vector store</strong><p>Local FTS5 plus keyword / recency / importance scoring; auto-recall uses English terms and Chinese 2/3-grams. No cross-lingual semantic or vector search—only Chinese and English are specifically supported.</p></div>
+              <div><strong>Built for personal / single-repo scale</strong><p><code>/api/records</code> returns 200 records by default (max 500); real-time Canvas rendering slows down with very large stores. Data beyond the list cap relies on search or filters.</p></div>
+              <div><strong>Scheduling and platform limits</strong><p><code>dn scheduler install</code> currently supports macOS launchd only; on other platforms run <code>dn consolidate --all --if-idle --quiet</code> from cron.</p></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="final-cta">
+        <div class="container final-cta-inner glass">
+          <div>
+            <span class="kicker">OPEN SOURCE · MIT</span>
+            <h2>Give your coding agent long-term memory.</h2>
+            <p>Explore the source, architecture reference, and full Chinese/English guides on GitHub. Issues and PRs are welcome.</p>
+          </div>
+          <div class="final-actions">
+            <a class="btn btn-primary" href="#quickstart">Get Started <span aria-hidden="true">→</span></a>
+            <a class="btn btn-outline" href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#top"><img class="brand-logo" src="../assets/logo.svg" alt="" width="34" height="34" /><span class="brand-text">Dao Nebula Memory</span><span class="brand-sub">Rice Long-Term Memory Cloud</span></a>
+          <p>A cross-session long-term memory system for coding agents: file-first, unified redaction, temporal facts, rule-driven auto-memory.</p>
+          <span class="footer-badge">MIT License · Open Source</span>
+        </div>
+        <div class="footer-col">
+          <h3>Product</h3>
+          <a href="#features">Core capabilities</a>
+          <a href="#workflow">How it works</a>
+          <a href="#auto">Auto memory</a>
+          <a href="#dashboard">3D galaxy dashboard</a>
+          <a href="#quickstart">Quick Start</a>
+        </div>
+        <div class="footer-col">
+          <h3>Resources</h3>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.en.md" target="_blank" rel="noopener noreferrer">README (English)</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.md" target="_blank" rel="noopener noreferrer">README (Chinese)</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">Architecture reference</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a>
+        </div>
+        <div class="footer-col">
+          <h3>Community</h3>
+          <a href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">GitHub repository</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/issues" target="_blank" rel="noopener noreferrer">Issues / feature requests</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Report a vulnerability</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        </div>
+      </div>
+      <div class="container footer-bottom">
+        <span>© 2026 Dao Nebula Memory contributors</span>
+        <span>Static promo site · No tracking scripts · Galaxy demo data from graph-test</span>
+      </div>
+    </footer>
+
+    <script src="../assets/graph-data.js"></script>
+    <script src="../assets/nebula.js"></script>
+    <script src="../assets/site.js"></script>
+  </body>
+</html>

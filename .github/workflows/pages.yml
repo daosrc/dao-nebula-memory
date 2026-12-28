@@ -46,7 +46,7 @@ jobs:
         if: steps.pages.outputs.enabled == 'true'
         run: |
           mkdir -p _site
-          cp -R site/index.html site/assets _site/
+          cp -R site/index.html site/en site/assets _site/
 
       - name: Upload static site artifact
         if: steps.pages.outputs.enabled == 'true'

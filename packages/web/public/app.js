@@ -41,23 +41,6 @@
     query: '',
     timeline: 100,
     list: { expanded: new Set(), query: '', kind: '', status: '', includePrivate: false },
-    sim: {
-      nodes: [],
-      nodeMap: new Map(),
-      links: [],
-      alpha: 0,
-      width: 0,
-      height: 0,
-      dpr: 1,
-      transform: { tx: 0, ty: 0, k: 1 },
-      positions: new Map(),
-      draggingId: null,
-      panning: null,
-      hoverId: null,
-      pointerDown: null,
-      raf: 0,
-      stars: [],
-    },
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -135,7 +118,7 @@
       if (!input) return;
       if (input.checked) state.filters.kinds.add(input.dataset.kind);
       else state.filters.kinds.delete(input.dataset.kind);
-      rebuildGraphModel();
+      syncNebulaView();
     });
 
     const statusBox = $('#status-filters');
@@ -150,20 +133,20 @@
       if (!input) return;
       if (input.checked) state.filters.statuses.add(input.dataset.status);
       else state.filters.statuses.delete(input.dataset.status);
-      rebuildGraphModel();
+      syncNebulaView();
     });
 
     $('#toggle-tags').addEventListener('change', (e) => {
       state.filters.showTags = e.target.checked;
-      rebuildGraphModel();
+      syncNebulaView();
     });
     $('#toggle-sessions').addEventListener('change', (e) => {
       state.filters.showSessions = e.target.checked;
-      rebuildGraphModel();
+      syncNebulaView();
     });
     $('#toggle-private').addEventListener('change', (e) => {
       state.filters.showPrivate = e.target.checked;
-      rebuildGraphModel();
+      syncNebulaView();
     });
 
     const listKind = $('#list-kind');
@@ -191,658 +174,60 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Nebula simulation + rendering
+  // Nebula view (3D galaxy module in /nebula.js)
   // ---------------------------------------------------------------------------
-  function hashStr(s) {
-    let h = 2166136261;
-    for (let i = 0; i < s.length; i++) {
-      h ^= s.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
+  let nebula = null;
+
+  function syncNebulaView() {
+    if (!nebula) return;
+    nebula.setView({
+      filters: state.filters,
+      query: state.query,
+      timeline: state.timeline,
+    });
   }
 
-  function initPositions(id) {
-    const h = hashStr(id);
-    const angle = ((h % 3600) / 3600) * Math.PI * 2;
-    const dist = 60 + ((h >>> 8) % 1000) / 1000 * Math.min(420, Math.max(120, Math.min(state.sim.width, state.sim.height) * 0.36));
-    return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist * 0.8 };
+  function handleNebulaSelect(node) {
+    if (!node) return;
+    if (node.type === 'record') selectRecord(node.id);
+    else selectHub(node.id);
   }
 
-  function rebuildGraphModel() {
-    const sim = state.sim;
+  function handleNebulaClear() {
+    clearDetail(false);
+  }
+
+  function openNodeFromUi(id) {
     const raw = state.graph;
-    if (!raw) return;
-
-    // Timeline range
-    const recordNodes = raw.nodes.filter((n) => n.type === 'record');
-    let minTime = null;
-    for (const n of recordNodes) {
-      const t = new Date(n.created_at).getTime();
-      if (!Number.isNaN(t) && (minTime === null || t < minTime)) minTime = t;
-    }
-    const now = Date.now();
-    let asOf = null;
-    if (state.timeline < 100 && minTime !== null && now > minTime) {
-      asOf = minTime + ((now - minTime) * state.timeline) / 100;
-    }
-
-    // Kind/status counts
-    const kindCounts = {};
-    const statusCounts = {};
-    for (const n of recordNodes) {
-      if (n.sensitivity === 'private' && !state.filters.showPrivate) continue;
-      kindCounts[n.kind] = (kindCounts[n.kind] || 0) + 1;
-      statusCounts[n.status] = (statusCounts[n.status] || 0) + 1;
-    }
-    $$('[data-kind-count]').forEach((el) => (el.textContent = String(kindCounts[el.dataset.kindCount] || 0)));
-    $$('[data-status-count]').forEach((el) => (el.textContent = String(statusCounts[el.dataset.statusCount] || 0)));
-
-    // Visibility
-    const visibleRecords = new Map();
-    for (const n of recordNodes) {
-      if (n.sensitivity === 'private' && !state.filters.showPrivate) continue;
-      if (!state.filters.kinds.has(n.kind)) continue;
-      if (!state.filters.statuses.has(n.status)) continue;
-      if (asOf !== null) {
-        const created = new Date(n.created_at).getTime();
-        const vf = new Date(n.valid_from).getTime();
-        const vt = n.valid_to ? new Date(n.valid_to).getTime() : null;
-        if (created > asOf || vf > asOf) continue;
-        if (vt !== null && vt <= asOf) continue;
-        if (n.status === 'pending_review' || n.status === 'archived') continue;
-      }
-      visibleRecords.set(n.id, n);
-    }
-
-    // Query matching
-    const terms = state.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matchedIds = new Set();
-    if (terms.length) {
-      for (const n of visibleRecords.values()) {
-        const meta = KIND_META[n.kind] || { label: n.kind };
-        const hay = `${n.label} ${n.tags.join(' ')} ${n.kind} ${meta.label} ${n.status}`.toLowerCase();
-        if (terms.every((t) => hay.includes(t))) matchedIds.add(n.id);
-      }
-    }
-    const dimOthers = terms.length > 0;
-
-    // Build links and constrain tag/session hubs to those connected to visible records
-    const usedHubs = new Set();
-    const rawLinks = [];
-    for (const e of raw.edges) {
-      if (!visibleRecords.has(e.source) && !visibleRecords.has(e.target)) continue;
-      if (e.type === 'tag' && !state.filters.showTags) continue;
-      if (e.type === 'session' && !state.filters.showSessions) continue;
-      const hubId = e.source.startsWith('tag:') || e.source.startsWith('session:') ? e.source : e.target;
-      const recId = hubId === e.source ? e.target : e.source;
-      if (!visibleRecords.has(recId)) continue;
-      const hub = raw.nodes.find((n) => n.id === hubId);
-      if (!hub) continue;
-      usedHubs.add(hubId);
-      rawLinks.push({ id: e.id, source: recId, target: hubId, type: e.type });
-    }
-
-    const nodes = [];
-    const nodeMap = new Map();
-    const ensurePos = (id) => {
-      let p = sim.positions.get(id);
-      if (!p) {
-        p = initPositions(id);
-        sim.positions.set(id, p);
-      }
-      return p;
-    };
-
-    const addRecordNode = (rawNode) => {
-      const pos = ensurePos(rawNode.id);
-      const meta = KIND_META[rawNode.kind] || { color: '#cbd5e1', label: rawNode.kind };
-      const node = {
-        ...rawNode,
-        x: pos.x,
-        y: pos.y,
-        vx: 0,
-        vy: 0,
-        radius: 6.5 + rawNode.importance * 1.8 + (rawNode.pinned ? 2 : 0),
-        color: meta.color,
-        dim: dimOthers && !matchedIds.has(rawNode.id),
-        matched: matchedIds.has(rawNode.id),
-      };
-      nodes.push(node);
-      nodeMap.set(node.id, node);
-    };
-
-    for (const n of visibleRecords.values()) addRecordNode(n);
-
-    // Hub sizes depend on connected count
-    const hubDegree = new Map();
-    for (const l of rawLinks) {
-      if (l.source.startsWith('tag:') || l.source.startsWith('session:')) hubDegree.set(l.source, (hubDegree.get(l.source) || 0) + 1);
-      else if (l.target.startsWith('tag:') || l.target.startsWith('session:')) hubDegree.set(l.target, (hubDegree.get(l.target) || 0) + 1);
-    }
-    for (const hubId of usedHubs) {
-      const rawHub = raw.nodes.find((n) => n.id === hubId);
-      if (!rawHub) continue;
-      const pos = ensurePos(hubId);
-      const deg = hubDegree.get(hubId) || 1;
-      const isTag = rawHub.type === 'tag';
-      const matched = terms.length > 0 && String(rawHub.label).toLowerCase().includes(terms[0]);
-      const node = {
-        ...rawHub,
-        x: pos.x,
-        y: pos.y,
-        vx: 0,
-        vy: 0,
-        radius: isTag ? 4 + Math.min(5, deg * 0.5) : 4.5,
-        color: isTag ? '#64748b' : '#38bdf8',
-        dim: dimOthers && !matched,
-        matched,
-      };
-      nodes.push(node);
-      nodeMap.set(node.id, node);
-    }
-
-    const links = rawLinks
-      .map((l) => {
-        const source = nodeMap.get(l.source);
-        const target = nodeMap.get(l.target);
-        if (!source || !target) return null;
-        return { ...l, sourceNode: source, targetNode: target };
-      })
-      .filter(Boolean);
-
-    sim.nodes = nodes;
-    sim.nodeMap = nodeMap;
-    sim.links = links;
-    sim.alpha = Math.max(sim.alpha, 0.85);
-
-    // Stats + timeline labels
-    const edgeCount = links.length;
-    $('#stat-label').textContent = dimOthers
-      ? `匹配 ${matchedIds.size} / ${visibleRecords.size} 条 · ${edgeCount} 条连线`
-      : `${visibleRecords.size} 条记忆 · ${edgeCount} 条连线`;
-    const label = $('#timeline-label');
-    if (asOf === null) label.textContent = '现在';
-    else {
-      const d = new Date(asOf);
-      const pad = (x) => String(x).padStart(2, '0');
-      label.textContent = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    }
-    const empty = $('#nebula-empty');
-    if (raw.nodes.filter((n) => n.type === 'record').length === 0) {
-      empty.classList.remove('hidden');
-      $('#nebula-empty-text').textContent = '还没有记忆。用 CLI 或 MCP 写入第一条记忆吧。';
-    } else if (visibleRecords.size === 0) {
-      empty.classList.remove('hidden');
-      $('#nebula-empty-text').textContent = asOf !== null ? '这个时间点还没有记忆。' : '当前筛选或搜索下没有可见的记忆节点。';
-    } else {
-      empty.classList.add('hidden');
-    }
-  }
-
-  function tickSim() {
-    const sim = state.sim;
-    if (sim.alpha <= 0.004) return;
-    const alpha = sim.alpha;
-    const nodes = sim.nodes;
-    const n = nodes.length;
-    // Repulsion
-    for (let i = 0; i < n; i++) {
-      const a = nodes[i];
-      for (let j = i + 1; j < n; j++) {
-        const b = nodes[j];
-        let dx = b.x - a.x;
-        let dy = b.y - a.y;
-        let d2 = dx * dx + dy * dy;
-        if (d2 < 1) {
-          dx = (Math.random() - 0.5) * 0.5;
-          dy = (Math.random() - 0.5) * 0.5;
-          d2 = 1;
-        }
-        if (d2 > 160000) continue;
-        const aStrength = a.type === 'record' ? 1 : 0.45;
-        const bStrength = b.type === 'record' ? 1 : 0.45;
-        const d = Math.sqrt(d2);
-        const force = (2600 * aStrength * bStrength * alpha) / d2;
-        const fx = (dx / d) * force;
-        const fy = (dy / d) * force;
-        a.vx -= fx;
-        a.vy -= fy;
-        b.vx += fx;
-        b.vy += fy;
-      }
-    }
-    // Link springs
-    for (const l of sim.links) {
-      const a = l.sourceNode;
-      const b = l.targetNode;
-      let desired = 78;
-      if (l.type === 'supersedes') desired = 118;
-      else if (l.type === 'session') desired = 86;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const stretch = dist - desired;
-      const force = stretch * 0.012 * alpha;
-      const fx = (dx / dist) * force;
-      const fy = (dy / dist) * force;
-      a.vx += fx;
-      a.vy += fy;
-      b.vx -= fx;
-      b.vy -= fy;
-    }
-    // Gravity + integrate
-    for (const node of nodes) {
-      node.vx -= node.x * 0.0022 * alpha;
-      node.vy -= node.y * 0.0022 * alpha;
-      if (sim.draggingId === node.id) {
-        node.vx = 0;
-        node.vy = 0;
-        continue;
-      }
-      node.vx *= 0.86;
-      node.vy *= 0.86;
-      const speed = Math.sqrt(node.vx * node.vx + node.vy * node.vy);
-      if (speed > 14) {
-        node.vx = (node.vx / speed) * 14;
-        node.vy = (node.vy / speed) * 14;
-      }
-      node.x += node.vx;
-      node.y += node.vy;
-    }
-    sim.alpha *= 0.984;
-    if (sim.alpha < 0.004) {
-      sim.alpha = 0;
-      for (const node of nodes) {
-        node.vx = 0;
-        node.vy = 0;
-      }
-    }
-    for (const node of nodes) sim.positions.set(node.id, { x: node.x, y: node.y });
-  }
-
-  function toScreen(node) {
-    const sim = state.sim;
-    const cx = sim.width / 2 + sim.transform.tx;
-    const cy = sim.height / 2 + sim.transform.ty;
-    return { x: cx + node.x * sim.transform.k, y: cy + node.y * sim.transform.k };
-  }
-
-  function renderNebula() {
-    const sim = state.sim;
-    const canvas = $('#nebula-canvas');
-    if (!canvas || sim.width === 0 || sim.height === 0) return;
-    const ctx = canvas.getContext('2d');
-    const dpr = sim.dpr;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, sim.width, sim.height);
-
-    // Starfield
-    if (!sim.stars.length) {
-      let seed = 1337;
-      const rand = () => {
-        seed = (seed * 1664525 + 1013904223) >>> 0;
-        return seed / 4294967296;
-      };
-      for (let i = 0; i < 150; i++) sim.stars.push({ x: rand(), y: rand(), r: rand() * 1.3 + 0.2, a: rand() * 0.5 + 0.12, phase: rand() * 6.28 });
-    }
-    const t = performance.now() / 1000;
-    for (const s of sim.stars) {
-      ctx.globalAlpha = s.a * (0.75 + 0.25 * Math.sin(t + s.phase));
-      ctx.fillStyle = '#9fb6dd';
-      ctx.beginPath();
-      ctx.arc(s.x * sim.width, s.y * sim.height, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    ctx.save();
-    ctx.translate(sim.width / 2 + sim.transform.tx, sim.height / 2 + sim.transform.ty);
-    ctx.scale(sim.transform.k, sim.transform.k);
-
-    // Edges
-    for (const l of sim.links) {
-      const a = l.sourceNode;
-      const b = l.targetNode;
-      const dim = (a.dim || b.dim) && !(a.matched || b.matched);
-      ctx.save();
-      ctx.globalAlpha = dim ? 0.06 : 1;
-      if (l.type === 'supersedes') {
-        ctx.strokeStyle = 'rgba(244,114,182,0.72)';
-        ctx.lineWidth = 1.6;
-        ctx.shadowColor = 'rgba(244,114,182,0.55)';
-        ctx.shadowBlur = 7;
-      } else if (l.type === 'session') {
-        ctx.strokeStyle = 'rgba(56,189,248,0.28)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-      } else {
-        ctx.strokeStyle = 'rgba(148,163,184,0.2)';
-        ctx.lineWidth = 0.8;
-      }
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
-    const k = sim.transform.k;
-    for (const node of sim.nodes) {
-      const selected = node.id === state.selectedId;
-      const hovered = node.id === sim.hoverId;
-      let alpha = 1;
-      if (node.type === 'record') {
-        if (node.status === 'superseded') alpha *= 0.55;
-        else if (node.status === 'archived') alpha *= 0.32;
-      } else {
-        alpha *= 0.8;
-      }
-      if (node.dim) alpha *= 0.18;
-      const r = node.radius;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.shadowColor = node.color;
-      ctx.shadowBlur = selected ? 26 : hovered || node.matched ? 18 : node.pinned ? 14 : node.type === 'record' ? 6 : 0;
-      ctx.fillStyle = node.color;
-      ctx.beginPath();
-      if (node.type === 'tag') {
-        ctx.moveTo(node.x, node.y - r);
-        ctx.lineTo(node.x + r, node.y);
-        ctx.lineTo(node.x, node.y + r);
-        ctx.lineTo(node.x - r, node.y);
-        ctx.closePath();
-      } else if (node.type === 'session') {
-        ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(56,189,248,0.85)';
-      } else {
-        ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
-      }
-      ctx.fill();
-      ctx.restore();
-
-      if (node.type === 'record' && node.status === 'pending_review') {
-        ctx.save();
-        ctx.globalAlpha = (0.55 + 0.45 * pulse) * (node.dim ? 0.2 : 1);
-        ctx.strokeStyle = '#fbbf24';
-        ctx.lineWidth = 1.4;
-        ctx.setLineDash([3, 3]);
-        ctx.lineDashOffset = -t * 6;
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, r + 4 + pulse * 2.5, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (node.type === 'record' && node.pinned) {
-        ctx.save();
-        ctx.globalAlpha = node.dim ? 0.2 : 0.95;
-        ctx.strokeStyle = '#fde68a';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, r + 2.4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (selected) {
-        ctx.save();
-        ctx.strokeStyle = '#f8fafc';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, r + 4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      // Center dot for record nodes
-      if (node.type === 'record') {
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.55;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(node.x, node.y, Math.max(1, r * 0.22), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-    }
-    ctx.restore();
-
-    // Labels (screen space)
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.textBaseline = 'middle';
-    for (const node of sim.nodes) {
-      const selected = node.id === state.selectedId;
-      const hovered = node.id === sim.hoverId;
-      const show = selected || hovered || node.matched || (node.type === 'record' && (k >= 0.72 || node.pinned || node.type === 'record' && node.importance >= 4) && k >= 0.6) || (node.type !== 'record' && k >= 0.95);
-      if (!show) continue;
-      let alpha = 1;
-      if (node.dim && !hovered && !selected) alpha = 0.16;
-      else if (node.type !== 'record') alpha = 0.62;
-      else if (node.status === 'superseded') alpha = 0.75;
-      else if (node.status === 'archived') alpha = 0.45;
-      const s = toScreen(node);
-      if (s.x < -50 || s.y < -30 || s.x > sim.width + 50 || s.y > sim.height + 30) continue;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.font = `${selected ? '600 ' : ''}${selected ? 12 : 11}px -apple-system, "PingFang SC", sans-serif`;
-      ctx.fillStyle = selected ? '#f8fafc' : node.type === 'record' ? '#cbd5e1' : '#93c5fd';
-      let text = node.label;
-      if (text.length > 16) text = `${text.slice(0, 15)}…`;
-      const tw = ctx.measureText(text).width;
-      const lx = s.x - tw / 2;
-      const ly = s.y + Math.max(12, node.radius * k + 10);
-      ctx.fillStyle = 'rgba(5,7,15,0.72)';
-      ctx.fillRect(lx - 3, ly - 7, tw + 6, 14);
-      ctx.fillStyle = selected ? '#f8fafc' : node.type === 'record' ? '#cbd5e1' : '#93c5fd';
-      ctx.fillText(text, lx, ly);
-      ctx.restore();
-    }
-  }
-
-  function startLoop() {
-    const sim = state.sim;
-    if (sim.raf) return;
-    const frame = () => {
-      sim.raf = requestAnimationFrame(frame);
-      if (state.view !== 'nebula') return;
-      tickSim();
-      renderNebula();
-    };
-    sim.raf = requestAnimationFrame(frame);
-  }
-
-  function setupCanvas() {
-    const canvas = $('#nebula-canvas');
-    const wrap = $('#canvas-wrap');
-    const resize = () => {
-      const rect = wrap.getBoundingClientRect();
-      const sim = state.sim;
-      sim.width = Math.max(1, rect.width);
-      sim.height = Math.max(1, rect.height);
-      sim.dpr = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = Math.round(sim.width * sim.dpr);
-      canvas.height = Math.round(sim.height * sim.dpr);
-    };
-    resize();
-    new ResizeObserver(resize).observe(wrap);
-
-    const pointerPos = (e) => {
-      const rect = canvas.getBoundingClientRect();
-      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    };
-    const hitTest = (px, py) => {
-      const sim = state.sim;
-      const k = sim.transform.k;
-      let hit = null;
-      for (let i = sim.nodes.length - 1; i >= 0; i--) {
-        const node = sim.nodes[i];
-        const s = toScreen(node);
-        const rr = node.radius * k + 6;
-        const dx = s.x - px;
-        const dy = s.y - py;
-        if (dx * dx + dy * dy <= rr * rr) {
-          if (!hit) hit = node;
-          else if (node.type === 'record' && hit.type !== 'record') hit = node;
-        }
-      }
-      return hit;
-    };
-
-    canvas.addEventListener('pointerdown', (e) => {
-      const sim = state.sim;
-      const p = pointerPos(e);
-      const node = hitTest(p.x, p.y);
-      canvas.setPointerCapture(e.pointerId);
-      sim.pointerDown = { x: e.clientX, y: e.clientY, moved: false, node };
-      if (node) {
-        sim.draggingId = node.id;
-        node.vx = 0;
-        node.vy = 0;
-        sim.alpha = Math.max(sim.alpha, 0.12);
-      } else {
-        sim.panning = { x: e.clientX, y: e.clientY, tx: sim.transform.tx, ty: sim.transform.ty };
-        canvas.classList.add('dragging');
-      }
-    });
-
-    canvas.addEventListener('pointermove', (e) => {
-      const sim = state.sim;
-      const p = pointerPos(e);
-      if (sim.pointerDown && sim.draggingId) {
-        const node = sim.nodeMap.get(sim.draggingId);
-        if (!node) return;
-        const dx = e.clientX - sim.pointerDown.x;
-        const dy = e.clientY - sim.pointerDown.y;
-        if (Math.abs(dx) + Math.abs(dy) > 3) sim.pointerDown.moved = true;
-        const k = sim.transform.k;
-        node.x += e.movementX / k;
-        node.y += e.movementY / k;
-        node.vx = 0;
-        node.vy = 0;
-        sim.alpha = Math.max(sim.alpha, 0.1);
-        hideTooltip();
-        return;
-      }
-      if (sim.pointerDown && sim.panning) {
-        const dx = e.clientX - sim.pointerDown.x;
-        const dy = e.clientY - sim.pointerDown.y;
-        if (Math.abs(dx) + Math.abs(dy) > 3) sim.pointerDown.moved = true;
-        sim.transform.tx = sim.panning.tx + dx;
-        sim.transform.ty = sim.panning.ty + dy;
-        hideTooltip();
-        return;
-      }
-      const node = hitTest(p.x, p.y);
-      sim.hoverId = node ? node.id : null;
-      canvas.style.cursor = node ? 'pointer' : 'grab';
-      if (node) showTooltip(node, p.x, p.y);
-      else hideTooltip();
-    });
-
-    const endPointer = (e) => {
-      const sim = state.sim;
-      const down = sim.pointerDown;
-      if (down && down.node && sim.draggingId && !down.moved) {
-        const node = down.node;
-        if (node.type === 'record') selectRecord(node.id);
-        else selectHub(node.id);
-      }
-      if (down && down.node && sim.draggingId && down.moved) {
-        sim.alpha = Math.max(sim.alpha, 0.35);
-      }
-      sim.draggingId = null;
-      sim.panning = null;
-      sim.pointerDown = null;
-      canvas.classList.remove('dragging');
-      if (e.pointerId !== undefined && canvas.hasPointerCapture?.(e.pointerId)) {
-        try {
-          canvas.releasePointerCapture(e.pointerId);
-        } catch {
-          // ignore
-        }
-      }
-      const p = pointerPos(e);
-      const node = hitTest(p.x, p.y);
-      sim.hoverId = node ? node.id : null;
-    };
-    canvas.addEventListener('pointerup', endPointer);
-    canvas.addEventListener('pointercancel', endPointer);
-    canvas.addEventListener('pointerleave', () => {
-      hideTooltip();
-      state.sim.hoverId = null;
-    });
-
-    canvas.addEventListener(
-      'wheel',
-      (e) => {
-        e.preventDefault();
-        const sim = state.sim;
-        const p = pointerPos(e);
-        const factor = Math.exp(-e.deltaY * 0.0012);
-        const oldK = sim.transform.k;
-        const newK = Math.min(3.5, Math.max(0.22, oldK * factor));
-        const cx = sim.width / 2;
-        const cy = sim.height / 2;
-        const wx = (p.x - cx - sim.transform.tx) / oldK;
-        const wy = (p.y - cy - sim.transform.ty) / oldK;
-        sim.transform.k = newK;
-        sim.transform.tx = p.x - cx - wx * newK;
-        sim.transform.ty = p.y - cy - wy * newK;
-        hideTooltip();
-      },
-      { passive: false },
-    );
-
-    canvas.addEventListener('dblclick', () => {
-      const sim = state.sim;
-      sim.transform = { tx: 0, ty: 0, k: 1 };
-      sim.alpha = Math.max(sim.alpha, 0.4);
-    });
-
-    startLoop();
-  }
-
-  function showTooltip(node, px, py) {
-    const tip = $('#tooltip');
-    let meta = '';
-    if (node.type === 'record') {
-      const m = KIND_META[node.kind] || { label: node.kind };
-      meta = `${m.label} · ${(STATUS_META[node.status] || {}).label || node.status} · 重要度 ${node.importance}${node.pinned ? ' · 📌 置顶' : ''}`;
-    } else if (node.type === 'tag') meta = '标签星团';
-    else meta = '会话轨迹';
-    tip.innerHTML = `<div class="tip-title">${esc(node.label)}</div><div class="tip-meta">${esc(meta)}</div>`;
-    tip.classList.remove('hidden');
-    const wrap = $('#canvas-wrap').getBoundingClientRect();
-    const tw = tip.offsetWidth || 200;
-    const th = tip.offsetHeight || 48;
-    let left = px + 14;
-    let top = py + 14;
-    if (left + tw > wrap.width - 8) left = px - tw - 12;
-    if (top + th > wrap.height - 8) top = py - th - 12;
-    tip.style.left = `${Math.max(8, left)}px`;
-    tip.style.top = `${Math.max(8, top)}px`;
-  }
-
-  function hideTooltip() {
-    $('#tooltip').classList.add('hidden');
+    const node = raw?.nodes?.find((n) => n.id === id);
+    if (nebula) nebula.select(id);
+    if (node && node.type !== 'record') selectHub(id);
+    else selectRecord(id);
   }
 
   // ---------------------------------------------------------------------------
   // Detail panel
   // ---------------------------------------------------------------------------
-  function clearDetail() {
+  function clearDetail(syncNebula = false) {
     state.selectedId = null;
     state.detail = null;
     state.selectedRelated = null;
-    $('#detail-panel').innerHTML = `
+    const panel = $('#detail-panel');
+    panel.classList.remove('open');
+    panel.innerHTML = `
       <div class="detail-empty">
         <div class="empty-icon">✧</div>
         点击星云中的节点，查看记忆详情与演变历史。
-        <div class="muted small">节点大小 = 重要度 · 亮度/透明度 = 状态与新旧<br />粉色连线 = 新旧结论的 supersede 关系</div>
+        <div class="muted small">拖拽旋转 · 滚轮缩放 · 点击节点聚焦关联<br />节点大小 = 重要度 · 粉色连线 = supersede 演变链</div>
       </div>`;
+    if (syncNebula && nebula) nebula.clearSelection();
   }
 
   function renderLoadingDetail() {
-    $('#detail-panel').innerHTML = `<div class="detail-empty">加载中…</div>`;
+    const panel = $('#detail-panel');
+    panel.classList.add('open');
+    panel.scrollTop = 0;
+    panel.innerHTML = `<div class="detail-empty">加载中…</div>`;
   }
 
   async function selectRecord(id) {
@@ -857,7 +242,9 @@
     } catch (err) {
       if (state.selectedId !== id) return;
       state.detail = null;
-      $('#detail-panel').innerHTML = `<div class="detail-empty">加载失败：${esc(err.message)}</div>`;
+      const panel = $('#detail-panel');
+      panel.classList.add('open');
+      panel.innerHTML = `<div class="detail-empty">加载失败：${esc(err.message)}</div>`;
     }
   }
 
@@ -877,6 +264,9 @@
     const related = [...relatedIds].map((rid) => recMap.get(rid)).filter(Boolean);
     state.selectedRelated = { hub, related };
     renderRelatedDetail();
+    const panel = $('#detail-panel');
+    panel.classList.add('open');
+    panel.scrollTop = 0;
   }
 
   function renderRelatedDetail() {
@@ -928,7 +318,9 @@
       )
       .join('');
 
-    $('#detail-panel').innerHTML = `
+    const panel = $('#detail-panel');
+    panel.classList.add('open');
+    panel.innerHTML = `
       <div class="detail-header">
         ${kindChip(r.kind)}
         ${statusChip(r.status)}
@@ -967,7 +359,7 @@
       const labels = { approve: '已通过', reject: '已拒绝', archive: '已归档', pin: '已置顶', unpin: '已取消置顶' };
       toast(labels[action] || '操作完成', 'success', 2200);
       if (action === 'reject' && state.selectedId === id) {
-        clearDetail();
+        clearDetail(true);
         await refreshAll();
         return;
       }
@@ -1174,7 +566,7 @@
     } else {
       badge.classList.add('hidden');
     }
-    rebuildGraphModel();
+    if (nebula) nebula.setData(state.graph);
     if (state.view === 'list') renderList();
     if (state.view === 'review') renderReview();
     if (state.view === 'journal') renderJournal();
@@ -1192,9 +584,13 @@
     if (view === 'list') renderList();
     else if (view === 'review') renderReview();
     else if (view === 'journal') renderJournal();
-    else if (view === 'nebula') {
-      // canvas wrap may have resized while hidden
-      setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+    if (nebula) {
+      if (view === 'nebula') {
+        nebula.setActive(true);
+        requestAnimationFrame(() => nebula.resize());
+      } else {
+        nebula.setActive(false);
+      }
     }
   }
 
@@ -1231,7 +627,7 @@
     });
     $('#scope-select').addEventListener('change', async (e) => {
       state.store = e.target.value;
-      clearDetail();
+      clearDetail(true);
       try {
         await refreshAll();
       } catch (err) {
@@ -1242,11 +638,11 @@
 
     $('#nebula-search').addEventListener('input', (e) => {
       state.query = e.target.value.trim();
-      rebuildGraphModel();
+      syncNebulaView();
     });
     $('#timeline').addEventListener('input', (e) => {
       state.timeline = Number(e.target.value);
-      rebuildGraphModel();
+      syncNebulaView();
     });
 
     // Detail panel actions
@@ -1268,16 +664,12 @@
       }
       const hist = e.target.closest('[data-history-id]');
       if (hist) {
-        await selectRecord(hist.dataset.historyId);
+        openNodeFromUi(hist.dataset.historyId);
         return;
       }
       const goto = e.target.closest('[data-goto-id]');
       if (goto) {
-        const id = goto.dataset.gotoId;
-        const raw = state.graph;
-        const node = raw?.nodes.find((n) => n.id === id);
-        if (node && node.type !== 'record') selectHub(id);
-        else await selectRecord(id);
+        openNodeFromUi(goto.dataset.gotoId);
       }
     });
 
@@ -1318,15 +710,28 @@
       }
     });
 
-    window.addEventListener('resize', () => {
-      // ResizeObserver handles sizing; simulation does not need extra work.
-    });
   }
 
   async function main() {
     buildFilters();
+    nebula = window.createNebulaGalaxy({
+      canvas: $('#nebula-canvas'),
+      panelHost: $('#detail-panel'),
+      tooltip: $('#nebula-tooltip'),
+      loading: $('#nebula-loading'),
+      banner: $('#focus-banner'),
+      focusText: $('#focus-text'),
+      focusClear: $('#focus-clear'),
+      speed: $('#speed'),
+      btnSpin: $('#btn-spin'),
+      empty: $('#nebula-empty'),
+      emptyText: $('#nebula-empty-text'),
+      legendFoot: $('#legend-foot'),
+      onSelect: handleNebulaSelect,
+      onClear: handleNebulaClear,
+    });
+    syncNebulaView();
     setupEvents();
-    setupCanvas();
     clearDetail();
     try {
       await refreshAll();
@@ -1334,6 +739,7 @@
       renderReview();
       renderJournal();
     } catch (err) {
+      if (nebula) nebula.showError(err.message);
       toast(`加载失败：${err.message}`, 'error', 8000);
     }
   }

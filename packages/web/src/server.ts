@@ -372,14 +372,22 @@ function serveStatic(res: http.ServerResponse, pathname: string): boolean {
     '/index.html': 'index.html',
     '/app.js': 'app.js',
     '/style.css': 'style.css',
+    '/nebula.js': 'nebula.js',
+    '/nebula.css': 'nebula.css',
+    '/logo.svg': 'logo.svg',
   };
   const file = map[pathname];
   if (!file) return false;
   const full = path.join(PUBLIC_DIR, file);
   try {
     const content = fs.readFileSync(full);
-    const type =
-      file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8';
+    const type = file.endsWith('.html')
+      ? 'text/html; charset=utf-8'
+      : file.endsWith('.js')
+        ? 'text/javascript; charset=utf-8'
+        : file.endsWith('.svg')
+          ? 'image/svg+xml'
+          : 'text/css; charset=utf-8';
     res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
     res.end(content);
     return true;

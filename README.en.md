@@ -2,6 +2,8 @@
 
 [简体中文](README.md) | **English**
 
+![Dao Nebula Memory 3D galaxy dashboard](docs/images/nebula-dashboard.jpg)
+
 A **cross-session long-term memory system for coding agents**: a standalone CLI (`dn`) + stdio MCP server + 3D galaxy management UI + idle-time consolidation + low-cost automatic memory plugin. Memories live in the repository as Markdown and append-only JSONL, so they can be committed, reviewed, and migrated alongside code.
 
 - **File-first, travels with the repo**: writes go to `<repo>/.dao-nebula/` by default. The canonical data is `records/<id>.md` (YAML frontmatter + Markdown) and `journal/YYYY-MM.jsonl` (append-only event log); `index.sqlite` and `cache/` are disposable derivatives that can be rebuilt at any time.

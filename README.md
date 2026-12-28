@@ -2,6 +2,8 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
+![Dao Nebula Memory 3D 星云图管理页](docs/images/nebula-dashboard.jpg)
+
 面向编码 agent 的**跨会话长期记忆系统**：独立 CLI（`dn`）+ stdio MCP server + 3D 星云图管理页 + 闲时自动整理 + 低消耗自动记忆插件。记忆以 Markdown 和 append-only JSONL 存放在仓库里，可随代码一起提交、审查和迁移。
 
 - **文件优先、随仓库走**：默认写入当前 git 仓库的 `.dao-nebula/`。规范数据是 `records/<id>.md`（YAML frontmatter + Markdown）与 `journal/YYYY-MM.jsonl`（append-only 事件日志）；`index.sqlite` 与 `cache/` 只是可随时重建的派生品。

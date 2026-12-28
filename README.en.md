@@ -1,4 +1,4 @@
-# Dao Nebula Memory · Nebula Memory
+# Dao Nebula Memory · Rice Long-Term Memory Cloud
 
 [简体中文](README.md) | **English**
 

@@ -17,7 +17,7 @@
         <a class="brand" href="#top" aria-label="Dao Nebula Memory 首页">
           <img class="brand-logo" src="./assets/logo.svg" alt="" width="34" height="34" />
           <span class="brand-text">Dao Nebula Memory</span>
-          <span class="brand-sub">星云记忆</span>
+          <span class="brand-sub">稻长期记忆云</span>
         </a>
 
         <nav class="nav-links" id="primary-nav" aria-label="主导航">
@@ -45,7 +45,15 @@
     <main id="main">
       <!-- Hero -->
       <section class="hero" id="top">
-        <div class="hero-aurora" aria-hidden="true"></div>
+        <div class="hero-galaxy" aria-hidden="true">
+          <canvas id="promo-nebula"></canvas>
+          <div class="galaxy-vignette"></div>
+        </div>
+        <div id="promo-loading" class="galaxy-loading">✦ 星云生成中…</div>
+        <div id="promo-tooltip" class="galaxy-tooltip hidden" role="status"></div>
+
+        <div class="hero-galaxy-hit" id="promo-nebula-hit" tabindex="0" role="img" aria-label="3D 记忆星云演示：将指针移到右侧星云区域可悬停查看标签、拖拽旋转、滚轮缩放、双击复位"></div>
+
         <div class="container hero-grid">
           <div class="hero-copy">
             <div class="eyebrow"><span class="eyebrow-dot"></span> FOR CODING AGENTS · OPEN SOURCE · MIT</div>
@@ -69,29 +77,23 @@
               <div><dt>自动召回预算</dt><dd>≤ 240 tokens</dd></div>
             </dl>
           </div>
+        </div>
 
-          <div class="hero-visual">
-            <div class="galaxy-card" aria-label="Dao Nebula 3D 星云演示">
-              <div class="galaxy-topbar">
-                <span class="live-pill"><span class="live-dot"></span>LIVE · 3D 星云视图</span>
-                <span class="galaxy-source">数据 · graph-test</span>
+        <div class="galaxy-hud">
+          <div class="galaxy-topbar">
+            <span class="live-pill"><span class="live-dot"></span>LIVE · 3D 星云视图</span>
+            <span class="galaxy-source">数据 · graph-test</span>
+          </div>
+          <div class="galaxy-footer">
+            <div class="galaxy-meta">
+              <div class="galaxy-stats">
+                <span><strong data-stat="records">1,320</strong> 条记忆</span>
+                <span><strong data-stat="tags">85</strong> 标签星团</span>
+                <span><strong data-stat="sessions">108</strong> 会话轨迹</span>
               </div>
-              <div class="galaxy-stage">
-                <canvas id="promo-nebula" aria-label="可拖拽旋转、滚轮缩放、悬停查看标签的 3D 记忆星云图"></canvas>
-                <div class="galaxy-vignette" aria-hidden="true"></div>
-                <div id="promo-tooltip" class="galaxy-tooltip hidden" role="status"></div>
-                <div id="promo-loading" class="galaxy-loading">✦ 星云生成中…</div>
-              </div>
-              <div class="galaxy-footer">
-                <div class="galaxy-stats">
-                  <span><strong data-stat="records">1,320</strong> 条记忆</span>
-                  <span><strong data-stat="tags">85</strong> 标签星团</span>
-                  <span><strong data-stat="sessions">108</strong> 会话轨迹</span>
-                </div>
-                <span class="galaxy-hint">拖拽旋转 · 滚轮缩放 · 悬停查看标签</span>
-              </div>
+              <span class="galaxy-hint">拖拽旋转 · 滚轮缩放 · 悬停查看标签</span>
             </div>
-            <p class="galaxy-caption">演示数据来自 <code>nebula-graph-test</code> 记忆库（与 dashboard 一样默认隐藏 25 条 <code>private</code> 条目）；复用同一套 3D 星云渲染，仅保留星云、旋转、缩放与标签悬停。</p>
+            <p class="galaxy-caption">演示数据来自 <code>nebula-graph-test</code> 记忆库（与 dashboard 一样默认隐藏 25 条 <code>private</code> 条目）；记录标题、标签与会话名已匿名化，复用同一套 3D 星云渲染，仅保留星云、旋转、缩放与标签悬停。</p>
           </div>
         </div>
       </section>
@@ -107,7 +109,7 @@
           <div class="metric">
             <strong data-stat="records">1,320</strong>
             <span class="metric-label">graph-test 测试记忆</span>
-            <p>演示快照包含 85 个标签星团、108 条会话轨迹，均为真实测试库数据。</p>
+            <p>演示快照已匿名化；85 个标签星团、108 条会话轨迹、9 类记忆与图结构均来自真实测试库。</p>
           </div>
           <div class="metric">
             <strong>9</strong>
@@ -487,9 +489,9 @@ dn recall "之前登录态用什么方案" --json</code></pre>
                 <h3>本机 UI 与仅环境变量的密钥</h3>
                 <p>管理页只监听 <code>127.0.0.1</code> 且没有鉴权；LLM API key 只从 <code>DAO_NEBULA_LLM_API_KEY</code> 读取，绝不打印或写入配置、仓库与日志。</p>
               </article>
-              <div class="security-callout">
-                <strong>需要注意：</strong>项目库 <code>.dao-nebula/</code> 默认随 git 提交，<code>private</code> 记录正文仍会进入仓库。若内容完全不能入库，请放到全局库 <code>~/.dao-nebula/</code> 或自行加密/忽略。脱敏是规则与熵检测的最佳努力，不替代对敏感内容的谨慎判断。
-              </div>
+            </div>
+            <div class="security-callout">
+              <strong>需要注意：</strong>项目库 <code>.dao-nebula/</code> 默认随 git 提交，<code>private</code> 记录正文仍会进入仓库。若内容完全不能入库，请放到全局库 <code>~/.dao-nebula/</code> 或自行加密/忽略。脱敏是规则与熵检测的最佳努力，不替代对敏感内容的谨慎判断。
             </div>
           </div>
         </div>
@@ -597,7 +599,7 @@ dn mcp-config                              <span class="c-comment"># OpenCode V2
     <footer class="site-footer">
       <div class="container footer-grid">
         <div class="footer-brand">
-          <a class="brand" href="#top"><img class="brand-logo" src="./assets/logo.svg" alt="" width="34" height="34" /><span class="brand-text">Dao Nebula Memory</span></a>
+          <a class="brand" href="#top"><img class="brand-logo" src="./assets/logo.svg" alt="" width="34" height="34" /><span class="brand-text">Dao Nebula Memory</span><span class="brand-sub">稻长期记忆云</span></a>
           <p>面向编码 Agent 的跨会话长期记忆系统：文件优先、统一脱敏、时序化事实、规则驱动的自动记忆。</p>
           <span class="footer-badge">MIT License · Open Source</span>
         </div>

@@ -91,6 +91,13 @@
     applyStats(graph);
 
     const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const compact = window.matchMedia && window.matchMedia('(max-width: 720px)').matches;
+    const tablet = window.matchMedia && window.matchMedia('(max-width: 1020px)').matches;
+    const viewOpts = compact
+      ? { basePitch: 0.6, roll: -0.14, zoomFactor: 1.3, centerX: 0.5, centerY: 0.72 }
+      : tablet
+        ? { basePitch: 0.6, roll: -0.14, zoomFactor: 1.25, centerX: 0.52, centerY: 0.55 }
+        : { basePitch: 0.6, roll: -0.14, zoomFactor: 1.42, centerX: 0.6, centerY: 0.52 };
     const nebula = window.createNebulaGalaxy({
       embed: true,
       canvas,
@@ -98,6 +105,7 @@
       loading: $('#promo-loading'),
       spinSpeed: 0.38,
       autoSpin: !reduceMotion,
+      ...viewOpts,
     });
     try {
       nebula.setData(graph);
@@ -116,7 +124,96 @@
     return nebula;
   }
 
+  // ───────────────────────── galaxy interaction zone ─────────────────────────
+  // The canvas covers the whole hero as a background, but only the right-hand hit zone
+  // forwards pointer/wheel events to it. Entering/focusing that zone reveals the HUD;
+  // leaving/blurring hides it.
+  function setupGalaxyControl() {
+    const hit = $('#promo-nebula-hit');
+    const canvas = $('#promo-nebula');
+    const hero = $('#top');
+    if (!hit || !canvas || !hero) return;
+
+    let dragging = false;
+    const setFocused = (on) => hero.classList.toggle('galaxy-focused', on);
+    const within = (x, y) => {
+      const r = hit.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    };
+    const sendPointer = (type, e, extra = {}) => {
+      canvas.dispatchEvent(new PointerEvent(type, {
+        bubbles: false,
+        cancelable: true,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        isPrimary: e.isPrimary,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        button: e.button,
+        buttons: e.buttons,
+        ...extra,
+      }));
+    };
+
+    hit.addEventListener('pointerenter', (e) => {
+      setFocused(true);
+      sendPointer('pointermove', e);
+    });
+    hit.addEventListener('pointermove', (e) => {
+      if (!dragging) setFocused(true);
+      sendPointer('pointermove', e);
+    });
+    hit.addEventListener('pointerdown', (e) => {
+      setFocused(true);
+      sendPointer('pointerdown', e);
+      if (e.button === 0) {
+        dragging = true;
+        try { hit.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      }
+    });
+    const finish = (e) => {
+      sendPointer(e.type === 'pointercancel' ? 'pointercancel' : 'pointerup', e);
+      dragging = false;
+      try { hit.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      if (!within(e.clientX, e.clientY)) {
+        setFocused(false);
+        sendPointer('pointerleave', e, { clientX: -9999, clientY: -9999 });
+      }
+    };
+    hit.addEventListener('pointerup', finish);
+    hit.addEventListener('pointercancel', finish);
+    hit.addEventListener('pointerleave', (e) => {
+      // Touch pointers leave right after pointerup; keep the HUD visible until the next tap elsewhere.
+      if (dragging || e.pointerType === 'touch') return;
+      setFocused(false);
+      sendPointer('pointerleave', e, { clientX: -9999, clientY: -9999 });
+    });
+    hit.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      setFocused(true);
+      canvas.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: false,
+        cancelable: true,
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        clientX: e.clientX,
+        clientY: e.clientY,
+      }));
+    }, { passive: false });
+    hit.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: false, cancelable: true, clientX: e.clientX, clientY: e.clientY }));
+    });
+    hit.addEventListener('focus', () => setFocused(true));
+    hit.addEventListener('blur', () => { if (!dragging) setFocused(false); });
+    document.addEventListener('pointerdown', (e) => {
+      if (!hit.contains(e.target)) setFocused(false);
+    }, true);
+  }
+
   setupNav();
   setupCopy();
   setupGalaxy();
+  setupGalaxyControl();
 })();

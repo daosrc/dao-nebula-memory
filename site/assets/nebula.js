@@ -466,6 +466,13 @@
 
   // ───────────────────────── camera / state ─────────────────────────
   const CAM_DIST = 2000;
+  // Embed-only camera overrides; dashboard keeps the original defaults.
+  const numOpt = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  const initBasePitch = EMBED ? clamp(numOpt(opts.basePitch, 0.86), 0.24, 1.42) : 0.86;
+  const initRoll = EMBED ? numOpt(opts.roll, -0.17) : -0.17;
+  const initZoomFactor = EMBED ? clamp(numOpt(opts.zoomFactor, 1), 0.5, 2.5) : 1;
+  const initCenterX = EMBED ? clamp(numOpt(opts.centerX, 0.5), 0.2, 0.8) : 0.5;
+  const initCenterY = EMBED ? clamp(numOpt(opts.centerY, 0.5), 0.2, 0.8) : 0.5;
   const state = {
     w: 0, h: 0, dpr: 1,
     baseZoom: 0.55,
@@ -476,10 +483,10 @@
     speed: EMBED ? clamp(Number(opts.spinSpeed) || 0.36, 0.05, 2) : 0.4, // 20%（50% = 原默认速度）
     autoSpin: EMBED ? opts.autoSpin !== false : true,
     filtersVisible: !EMBED,
-    basePitch: 0.86,
+    basePitch: initBasePitch,
     dragYaw: 0,
     dragPitch: 0,
-    roll: -0.17,
+    roll: initRoll,
     zoom: 1,
     parallax: { x: 0, y: 0, tx: 0, ty: 0 },
     pointer: { x: -9999, y: -9999, inside: false },
@@ -653,7 +660,7 @@
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     // 画布位于顶栏/工具栏下方，高度较小；按整屏高度折算，保持与 demo 一致的星系占比。
-    state.baseZoom = Math.min(w, h + 112) / 1340;
+    state.baseZoom = (Math.min(w, h + 112) / 1340) * initZoomFactor;
     buildBackground(w, h);
   }
 
@@ -711,8 +718,8 @@
 
     view.rotY = rotY;
     view.pitch = pitch;
-    view.cx = w * 0.5 + state.panelShift;
-    view.cy = h * 0.5 - 4;
+    view.cx = w * initCenterX + state.panelShift;
+    view.cy = h * initCenterY - 4;
     view.zoomScale = state.baseZoom * state.zoom;
     view.cs = Math.cos(rotY); view.sn = Math.sin(rotY);
     view.cp = Math.cos(pitch); view.sp = Math.sin(pitch);
@@ -1675,7 +1682,8 @@
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
     updatePointer(e);
-    try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    // Embed hosts may forward events from their own interaction layer with pointer capture.
+    if (!EMBED) { try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ } }
     state.pointerDown = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false, target: hitTest(state.pointer.x, state.pointer.y) };
   });
 

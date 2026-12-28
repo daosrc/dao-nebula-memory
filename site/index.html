@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dao Nebula Memory · 给编码 Agent 的跨会话长期记忆</title>
+    <meta name="description" content="Dao Nebula Memory 是面向编码 Agent 的开源长期记忆系统：文件优先、统一脱敏、时序化 supersede、CLI + MCP + OpenCode 自动记忆插件与 3D 星云视图。" />
+    <meta name="theme-color" content="#05030f" />
+    <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+    <link rel="stylesheet" href="./assets/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+
+    <header class="site-header" id="site-header">
+      <div class="container nav-shell">
+        <a class="brand" href="#top" aria-label="Dao Nebula Memory 首页">
+          <img class="brand-logo" src="./assets/logo.svg" alt="" width="34" height="34" />
+          <span class="brand-text">Dao Nebula Memory</span>
+          <span class="brand-sub">星云记忆</span>
+        </a>
+
+        <nav class="nav-links" id="primary-nav" aria-label="主导航">
+          <a href="#why">为什么</a>
+          <a href="#features">核心能力</a>
+          <a href="#workflow">工作原理</a>
+          <a href="#auto">自动记忆</a>
+          <a href="#integrate">接入方式</a>
+          <a href="#security">安全与隐私</a>
+          <a href="#quickstart">快速开始</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button class="nav-toggle" id="nav-toggle" type="button" aria-label="展开导航" aria-controls="primary-nav" aria-expanded="false">
+            <span></span><span></span><span></span>
+          </button>
+          <a class="btn btn-ghost btn-nav" href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 .8a11.2 11.2 0 0 0-3.54 21.83c.56.1.77-.24.77-.54v-1.9c-3.13.68-3.79-1.5-3.79-1.5-.51-1.3-1.25-1.65-1.25-1.65-1.02-.7.08-.68.08-.68 1.13.08 1.72 1.16 1.72 1.16 1 1.72 2.63 1.22 3.27.93.1-.72.39-1.22.71-1.5-2.5-.28-5.13-1.25-5.13-5.56 0-1.23.44-2.23 1.16-3.02-.12-.28-.5-1.43.11-2.98 0 0 .95-.3 3.1 1.15a10.8 10.8 0 0 1 5.64 0c2.15-1.46 3.1-1.15 3.1-1.15.61 1.55.23 2.7.11 2.98.72.79 1.16 1.79 1.16 3.02 0 4.32-2.64 5.27-5.15 5.55.4.35.76 1.04.76 2.1v3.12c0 .3.2.65.78.54A11.2 11.2 0 0 0 12 .8Z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- Hero -->
+      <section class="hero" id="top">
+        <div class="hero-aurora" aria-hidden="true"></div>
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="eyebrow"><span class="eyebrow-dot"></span> FOR CODING AGENTS · OPEN SOURCE · MIT</div>
+            <h1>让编码 Agent 记住<br /><span class="grad-text">每次约定、决策与踩过的坑。</span></h1>
+            <p class="hero-lead">
+              Dao Nebula Memory 把跨会话记忆写进你的仓库：<code>.dao-nebula/</code> 是可读、可审查、可提交的 Markdown 与 JSONL。CLI、MCP、OpenCode 自动捕获与 3D 星云视图共用同一份事实，默认本地运行。
+            </p>
+            <div class="hero-cta">
+              <a class="btn btn-primary" href="#quickstart">快速开始 <span aria-hidden="true">→</span></a>
+              <a class="btn btn-outline" href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">在 GitHub 查看</a>
+            </div>
+            <ul class="hero-chips" aria-label="产品形态">
+              <li><span class="chip-dot cyan"></span>CLI <code>dn</code></li>
+              <li>MCP <code>dao_nebula_*</code></li>
+              <li>OpenCode 插件</li>
+              <li>3D 星云视图</li>
+            </ul>
+            <dl class="hero-mini">
+              <div><dt>必需外部服务</dt><dd>0</dd></div>
+              <div><dt>默认存储位置</dt><dd><code>&lt;repo&gt;/.dao-nebula/</code></dd></div>
+              <div><dt>自动召回预算</dt><dd>≤ 240 tokens</dd></div>
+            </dl>
+          </div>
+
+          <div class="hero-visual">
+            <div class="galaxy-card" aria-label="Dao Nebula 3D 星云演示">
+              <div class="galaxy-topbar">
+                <span class="live-pill"><span class="live-dot"></span>LIVE · 3D 星云视图</span>
+                <span class="galaxy-source">数据 · graph-test</span>
+              </div>
+              <div class="galaxy-stage">
+                <canvas id="promo-nebula" aria-label="可拖拽旋转、滚轮缩放、悬停查看标签的 3D 记忆星云图"></canvas>
+                <div class="galaxy-vignette" aria-hidden="true"></div>
+                <div id="promo-tooltip" class="galaxy-tooltip hidden" role="status"></div>
+                <div id="promo-loading" class="galaxy-loading">✦ 星云生成中…</div>
+              </div>
+              <div class="galaxy-footer">
+                <div class="galaxy-stats">
+                  <span><strong data-stat="records">1,320</strong> 条记忆</span>
+                  <span><strong data-stat="tags">85</strong> 标签星团</span>
+                  <span><strong data-stat="sessions">108</strong> 会话轨迹</span>
+                </div>
+                <span class="galaxy-hint">拖拽旋转 · 滚轮缩放 · 悬停查看标签</span>
+              </div>
+            </div>
+            <p class="galaxy-caption">演示数据来自 <code>nebula-graph-test</code> 记忆库（与 dashboard 一样默认隐藏 25 条 <code>private</code> 条目）；复用同一套 3D 星云渲染，仅保留星云、旋转、缩放与标签悬停。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Metrics strip -->
+      <section class="metrics" aria-label="关键数字">
+        <div class="container metrics-grid">
+          <div class="metric">
+            <strong>0</strong>
+            <span class="metric-label">必需外部服务</span>
+            <p>仅可选接入任意 OpenAI 兼容 LLM，通过环境变量启用；其余能力全部本地运行。</p>
+          </div>
+          <div class="metric">
+            <strong data-stat="records">1,320</strong>
+            <span class="metric-label">graph-test 测试记忆</span>
+            <p>演示快照包含 85 个标签星团、108 条会话轨迹，均为真实测试库数据。</p>
+          </div>
+          <div class="metric">
+            <strong>9</strong>
+            <span class="metric-label">记忆类型</span>
+            <p>事实、偏好、决策、约束、坑、流程、交接、情景、笔记，各自带状态与重要度。</p>
+          </div>
+          <div class="metric">
+            <strong>240</strong>
+            <span class="metric-label">自动召回 token 上限</span>
+            <p>每次 prompt 本地打分，只有命中才注入，默认最多 3 条，排除本轮已注入条目。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Why -->
+      <section class="section" id="why">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">01 · WHY MEMORY</span>
+            <h2>上下文窗口装不下长期项目，<br />记忆也不该是黑盒。</h2>
+            <p>编码 Agent 并不缺一次对话里的推理，缺的是下一次会话仍然记得团队约定、上次决策和踩过的坑。</p>
+          </div>
+          <div class="value-grid">
+            <article class="value-card glass">
+              <div class="value-top"><span class="value-num">01</span><span class="value-icon">◌</span></div>
+              <h3>会话会结束，约定不该消失</h3>
+              <p>会话空闲、压缩或删除后，普通上下文不会留下长期约定。插件只从用户消息中抽取带显式持久线索的句子，沉淀为可检索记录。</p>
+              <div class="value-foot"><span>本地规则抽取</span><span>不调用 LLM</span></div>
+            </article>
+            <article class="value-card glass">
+              <div class="value-top"><span class="value-num">02</span><span class="value-icon">⇄</span></div>
+              <h3>结论会变化，历史不该被覆盖</h3>
+              <p>新结论通过 <code>supersede</code> 取代旧结论：旧记录保留 <code>superseded_by</code> 与 <code>valid_to</code>，可以查看完整演变链，也可以按时间点回放。</p>
+              <div class="value-foot"><span>append-only</span><span>时序可追溯</span></div>
+            </article>
+            <article class="value-card glass">
+              <div class="value-top"><span class="value-num">03</span><span class="value-icon">⌂</span></div>
+              <h3>记忆应该跟着仓库走</h3>
+              <p>规范数据是 Markdown 与 append-only JSONL；SQLite 只是可随时重建的索引。记忆可随代码提交、在 PR 中审查，也可用交换包迁移到其他机器。</p>
+              <div class="value-foot"><span>可 diff</span><span>可迁移</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section class="section section-tight" id="features">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">02 · CORE CAPABILITIES</span>
+            <h2>一套面向编码 Agent 的记忆基础设施</h2>
+            <p>不是又一个向量数据库，而是把“写入、脱敏、检索、审核、回顾”做进开发者已有的工作流。</p>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card glass">
+              <div class="feature-icon cyan">✦</div>
+              <h3>文件优先 · 仓库即记忆库</h3>
+              <p>默认写入 <code>&lt;repo&gt;/.dao-nebula/</code>。删除 <code>index.sqlite</code> 和 <code>cache/</code> 不丢任何记忆，下一次检索从 Markdown 重建索引。</p>
+              <div class="feature-tags"><span>records/*.md</span><span>journal/*.jsonl</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon pink">⇄</div>
+              <h3>时序化事实 · supersede</h3>
+              <p>未指定的字段继承旧条目；旧条目转为 <code>superseded</code> 而不物理删除。<code>dn history</code> 与星云图都能双向查看演变链。</p>
+              <div class="feature-tags"><span>valid_from / valid_to</span><span>asOf 回放</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon rose">⌁</div>
+              <h3>统一脱敏闸门</h3>
+              <p>CLI、MCP、收件箱、交换包导入、提案应用与自动捕获共用同一个闸门。密钥与 token 在写入前替换为占位符，原始敏感文本不落盘。</p>
+              <div class="feature-tags"><span>7 类规则</span><span>只记类别计数</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon amber">◎</div>
+              <h3>整合只提议，人在环上</h3>
+              <p>TTL 过期归档是确定性动作；启发式去重与 LLM 输出只生成待审提案。批准后才应用并写入 journal，不会静默改写长期事实。</p>
+              <div class="feature-tags"><span>merge / supersede</span><span>add / archive</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon blue">⌘</div>
+              <h3>按需调用，不强制注入</h3>
+              <p>记忆不会塞进每次对话。由 CLI、MCP 工具、闲时任务或可选的自动记忆插件在需要时读取与写入；与 <code>agentmemory</code> 等 MCP 共存。</p>
+              <div class="feature-tags"><span>dao_nebula_*</span><span>dao-nebula://</span></div>
+            </article>
+            <article class="feature-card glass">
+              <div class="feature-icon violet">✧</div>
+              <h3>3D 星云视图 · 跨项目管理页</h3>
+              <p>Canvas 2D 自绘 3D 透视星系，无打包器、无 WebGL、无外部图形库。标签星团、会话轨迹与 supersede 链可视化，支持过滤、聚焦与时间回放。</p>
+              <div class="feature-tags"><span>dn ui</span><span>127.0.0.1</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workflow -->
+      <section class="section workflow" id="workflow">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">03 · HOW IT WORKS</span>
+            <h2>从一次会话，到下一次行动</h2>
+            <p>捕获、存储、召回、整理形成闭环。每一步都比较保守：先脱敏、有命中才注入、自动整理只提议。</p>
+          </div>
+          <ol class="workflow-grid">
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">01</span><span class="step-icon cyan">↓</span></div>
+              <h3>捕获</h3>
+              <p>会话 <code>idle / compacted / deleted</code> 时，插件把最近几条消息经 stdin 交给本地 <code>dn capture</code>。只抽取显式约定，同一会话只维护一条 <code>episode</code> 摘要。</p>
+              <code class="step-code">dn capture --stdin</code>
+            </li>
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">02</span><span class="step-icon pink">◇</span></div>
+              <h3>存储</h3>
+              <p>写入前统一脱敏，再写 <code>records/&lt;id&gt;.md</code> 并追加 journal。首次写入自动初始化项目库并登记仓库，无需先手动 <code>dn init</code>。</p>
+              <code class="step-code">records/*.md + journal/*.jsonl</code>
+            </li>
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">03</span><span class="step-icon blue">↺</span></div>
+              <h3>召回</h3>
+              <p>每次 prompt 本地运行 <code>dn recall</code>：英文词 + 中文 2/3-gram 打分，只有超过阈值才注入下一轮 system context，默认 ≤240 tokens、≤3 条。</p>
+              <code class="step-code">dn recall / dn context</code>
+            </li>
+            <li class="workflow-step glass">
+              <div class="step-head"><span class="step-num">04</span><span class="step-icon amber">✦</span></div>
+              <h3>整理</h3>
+              <p>过期归档、收件箱总结、启发式去重、可选 LLM 提案与画像刷新都在 <code>consolidate</code>。提案进入待审核，批准后才改变事实。</p>
+              <code class="step-code">dn consolidate --no-llm</code>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- Auto memory -->
+      <section class="section" id="auto">
+        <div class="container auto-grid">
+          <div class="auto-copy">
+            <span class="kicker">04 · OPENCODE AUTO-MEMORY</span>
+            <h2>低消耗的自动记忆：<br />规则优先，按需注入。</h2>
+            <p class="section-lead">插件通过 OpenCode V2 的事件订阅与 <code>prompt</code> / <code>context</code> hooks 工作。它不调用 LLM、不发网络请求、不启动 Web 服务，只把少量最近消息交给本地 CLI。</p>
+            <ul class="check-list">
+              <li><strong>自动捕获</strong>：只识别带显式持久线索的句子（记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided…），跳过问句、<code>/</code> 命令、代码块与普通任务指令。</li>
+              <li><strong>自动召回</strong>：每次 prompt 本地打分；无命中时零注入；排除本会话已注入过的 id；兼容中英文混合 prompt。</li>
+              <li><strong>自动整理</strong>：捕获发生变化且冷却 5 分钟后，才运行 <code>dn consolidate --no-llm --quiet --scope project</code>。</li>
+              <li><strong>会话摘要</strong>：每个会话固定维护一条滚动 <code>episode</code>，内容变化时通过 <code>supersede</code> 更新，避免会话记录无限堆积。</li>
+            </ul>
+            <div class="env-chips" aria-label="插件环境变量">
+              <code>DAO_NEBULA_AUTO_CAPTURE=0</code>
+              <code>DAO_NEBULA_AUTO_RECALL=0</code>
+              <code>DAO_NEBULA_RECALL_BUDGET=240</code>
+              <code>DAO_NEBULA_RECALL_LIMIT=3</code>
+              <code>DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES=5</code>
+            </div>
+          </div>
+
+          <aside class="auto-panel glass" aria-label="自动记忆事件流示意">
+            <div class="panel-head">
+              <span class="panel-dots"><i></i><i></i><i></i></span>
+              <span class="panel-title">opencode · dao-nebula-memory plugin</span>
+              <span class="panel-badge">local</span>
+            </div>
+            <div class="event-flow">
+              <div class="event-row">
+                <span class="event-tag cyan">prompt</span>
+                <div><strong>用户发送消息</strong><code>dn recall &lt;query&gt; --budget 240 --limit 3</code></div>
+                <span class="event-result">命中才注入</span>
+              </div>
+              <div class="event-row">
+                <span class="event-tag violet">context</span>
+                <div><strong>下一轮 system context</strong><code>追加 ≤240 tokens · 记录 injectedIds</code></div>
+                <span class="event-result">无命中不注入</span>
+              </div>
+              <div class="event-row">
+                <span class="event-tag pink">idle</span>
+                <div><strong>会话空闲 / 压缩 / 删除</strong><code>dn capture --stdin（600ms 防抖）</code></div>
+                <span class="event-result">纯本地规则</span>
+              </div>
+              <div class="event-row">
+                <span class="event-tag amber">cooldown</span>
+                <div><strong>冷却后整理</strong><code>dn consolidate --no-llm --quiet</code></div>
+                <span class="event-result">仅生成提案</span>
+              </div>
+            </div>
+            <div class="auto-panel-foot">
+              <div><strong>0</strong><span>LLM 调用</span></div>
+              <div><strong>0</strong><span>网络请求</span></div>
+              <div><strong>0</strong><span>常驻服务</span></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Integrations -->
+      <section class="section section-tight" id="integrate">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">05 · INTEGRATIONS</span>
+            <h2>按你的工作流接入，不绑死会话</h2>
+            <p>同一个仓库、同一份记忆：手工用 CLI，Agent 用 MCP，OpenCode 用自动插件，也可以只靠交换包迁移。</p>
+          </div>
+          <div class="integration-grid">
+            <article class="integration-card glass">
+              <div class="integration-head">
+                <span class="integration-mark cyan">›_</span>
+                <div><h3>CLI <code>dn</code></h3><span>单命令入口 · 支持管道与 --json</span></div>
+              </div>
+              <p>写入、检索、淘汰、交接、整合、导入导出都可以脚本化；首次写入自动创建记忆库。</p>
+              <pre class="mini-code"><code>dn add "发布前必须跑 build + test" --kind procedure --pinned
+dn search "发布流程"
+dn supersede &lt;id&gt; "改为 CI 自动执行" --reason "流程升级"
+dn context --budget 1500
+dn handoff --auto</code></pre>
+              <div class="integration-foot"><code>dn --help</code><span>核心命令全部覆盖</span></div>
+            </article>
+            <article class="integration-card glass">
+              <div class="integration-head">
+                <span class="integration-mark violet">⌘</span>
+                <div><h3>MCP server</h3><span><code>dao-nebula-memory</code> · stdio</span></div>
+              </div>
+              <p>独立服务名与工具命名空间，可与 <code>agentmemory</code> 同时启用；每个工具支持 <code>cwd</code> 定位目标仓库。</p>
+              <pre class="mini-code"><code>dn mcp-config              # OpenCode V2 形状
+# 8 个工具
+dao_nebula_context  dao_nebula_search
+dao_nebula_get      dao_nebula_history
+dao_nebula_add      dao_nebula_supersede
+dao_nebula_handoff  dao_nebula_consolidate</code></pre>
+              <div class="integration-foot"><span>3 个资源</span><code>profile · recent-handoff · config</code></div>
+            </article>
+            <article class="integration-card glass">
+              <div class="integration-head">
+                <span class="integration-mark pink">✦</span>
+                <div><h3>OpenCode 插件</h3><span>自动捕获 · 自动召回 · 闲时整理</span></div>
+              </div>
+              <p>一条命令安装，把插件目录软链到 OpenCode 配置并登记；重启 OpenCode 后生效，不改动其他插件。</p>
+              <pre class="mini-code"><code>dn plugin install
+dn plugin status
+dn plugin uninstall
+
+# 手动等价调试
+echo '{"sessionId":"ses_demo","messages":[...]}' \
+  | dn capture --stdin --json
+dn recall "之前登录态用什么方案" --json</code></pre>
+              <div class="integration-foot"><code>DAO_NEBULA_AUTO_*</code><span>可单独关闭捕获/召回</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Dashboard -->
+      <section class="section" id="dashboard">
+        <div class="container dashboard-grid">
+          <div class="dashboard-copy">
+            <span class="kicker">06 · LOCAL DASHBOARD</span>
+            <h2>需要全局视角时，<br />再打开 3D 星云管理页。</h2>
+            <p class="section-lead">管理页默认不启动，也不随插件、MCP server 或闲时任务运行。只有执行 <code>dn ui</code> 才临时启动本地 HTTP 服务，仅监听 <code>127.0.0.1</code>，<code>Ctrl+C</code> 即停止并释放端口。</p>
+            <ul class="check-list">
+              <li><strong>星云图</strong>：节点大小 = 重要度，颜色 = 类型；标签星团、会话轨迹与粉色 supersede 链可视化；支持过滤、搜索高亮、聚焦、时间回放与详情面板。</li>
+              <li><strong>记忆列表 / 待审核 / 整合记录</strong>：在同一个界面审核提案、直接归档或置顶、查看事件流。</li>
+              <li><strong>跨项目浏览</strong>：顶部“记忆库”下拉列出当前项目、其他已登记项目、全局库与“全部记忆库”；默认跟启动目录走，当前项目为空时回落到全局库。</li>
+              <li><strong>本机限定</strong>：默认 <code>http://127.0.0.1:4173</code>，端口冲突自动顺延；没有鉴权，请勿暴露到公网或不可信网络。</li>
+            </ul>
+          </div>
+          <aside class="dashboard-panel glass" aria-label="dn ui 管理页功能示意">
+            <div class="terminal-bar">
+              <span class="panel-dots"><i></i><i></i><i></i></span>
+              <code>dn ui --port 4173</code>
+              <span class="terminal-open">打开浏览器 ↗</span>
+            </div>
+            <div class="dash-tabs">
+              <span class="dash-tab active">星云图</span>
+              <span class="dash-tab">记忆列表</span>
+              <span class="dash-tab">待审核 <b>55</b></span>
+              <span class="dash-tab">整合记录</span>
+            </div>
+            <div class="dash-body">
+              <div class="dash-store">
+                <span>记忆库</span>
+                <div class="dash-select">当前项目 · nebula-graph-test <span>▾</span></div>
+              </div>
+              <div class="dash-tiles">
+                <div class="dash-tile">
+                  <span class="tile-icon cyan">✧</span>
+                  <strong>3D 星云图</strong>
+                  <p>旋转 / 缩放 / 聚焦 / 时间回放</p>
+                </div>
+                <div class="dash-tile">
+                  <span class="tile-icon violet">☰</span>
+                  <strong>记忆列表</strong>
+                  <p>搜索 / 类型 / 状态筛选与操作</p>
+                </div>
+                <div class="dash-tile">
+                  <span class="tile-icon amber">◎</span>
+                  <strong>待审核</strong>
+                  <p>提案与低置信记录，一键批准</p>
+                </div>
+                <div class="dash-tile">
+                  <span class="tile-icon pink">≋</span>
+                  <strong>整合记录</strong>
+                  <p>journal 事件流，最新在前</p>
+                </div>
+              </div>
+              <div class="dash-note">
+                <span class="live-dot"></span> 只监听 <code>127.0.0.1</code> · 不自动启动 · 无追踪脚本
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- Use cases -->
+      <section class="section section-tight" id="usecases">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">07 · USE CASES</span>
+            <h2>适合这些需要“记住上下文”的时刻</h2>
+            <p>不要求你改变技术栈：只要记忆落在仓库里，它就能跟着代码、团队和工具走。</p>
+          </div>
+          <div class="usecase-grid">
+            <article class="usecase-card glass">
+              <div class="usecase-label"><span>01 / 03</span><span class="usecase-pill">长周期任务</span></div>
+              <h3>跨多次会话继续重构</h3>
+              <p>隔天回到同一个仓库时，先看到上次的决策、约束与交接；不用从聊天记录里重新拼凑背景。</p>
+              <div class="usecase-code"><code>dn context --budget 1500</code><span>或 <code>dao_nebula_context</code></span></div>
+            </article>
+            <article class="usecase-card glass">
+              <div class="usecase-label"><span>02 / 03</span><span class="usecase-pill">团队协作</span></div>
+              <h3>把团队约定和踩坑留在仓库</h3>
+              <p>项目库 <code>.dao-nebula/</code> 可以随代码提交，在 PR 中 review 新约定与历史变更；结论更新保留演变链。</p>
+              <div class="usecase-code"><code>git diff .dao-nebula/records</code><span>可读、可审查</span></div>
+            </article>
+            <article class="usecase-card glass">
+              <div class="usecase-label"><span>03 / 03</span><span class="usecase-pill">多工具协作</span></div>
+              <h3>CLI、MCP 与插件共享一份记忆</h3>
+              <p>终端、任意 MCP 客户端与 OpenCode 插件读写同一个项目库；也可以用交换包迁移到另一台机器。</p>
+              <div class="usecase-code"><code>dn export -o ./bundle</code><span><code>dn import ./bundle</code></span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Security -->
+      <section class="section" id="security">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">08 · PRIVACY &amp; SAFETY</span>
+            <h2>写入前先脱敏，<br />私密默认不参与。</h2>
+            <p>记忆会进入代码仓库，所以隐私不是附加功能，而是所有写入路径的默认闸门与访问控制维度。</p>
+          </div>
+          <div class="security-grid">
+            <div class="redaction-panel glass">
+              <div class="redaction-head">
+                <span class="redaction-icon rose">⌁</span>
+                <div><h3>统一脱敏闸门</h3><p>实现于 <code>packages/core/src/redact.ts</code>，<code>strict</code> 规则在落盘前替换敏感片段。</p></div>
+              </div>
+              <div class="redaction-rules">
+                <div class="rule"><code>private_key</code><span>PEM 私钥块</span><em>⟨redacted:private_key⟩</em></div>
+                <div class="rule"><code>jwt</code><span>三段式 JWT</span><em>⟨redacted:jwt⟩</em></div>
+                <div class="rule"><code>token</code><span>sk-、ghp_、AKIA、glpat- 等常见前缀</span><em>⟨redacted:token⟩</em></div>
+                <div class="rule"><code>authorization</code><span>Bearer / Basic 凭据</span><em>⟨redacted:authorization⟩</em></div>
+                <div class="rule"><code>url_credentials</code><span>postgres://user:pass@host</span><em>⟨redacted:url_credentials⟩</em></div>
+                <div class="rule"><code>credential</code><span>password= / API_KEY= / access_token=</span><em>⟨redacted:credential⟩</em></div>
+                <div class="rule"><code>high_entropy</code><span>高熵不透明长串</span><em>⟨redacted:high_entropy⟩</em></div>
+              </div>
+              <p class="panel-note">不误伤普通中文与代码、类型注解、变量名、git SHA、<code>mem_…</code> / <code>ses_…</code> id、文件路径与日期。审计只保存类别计数，不保存原文。</p>
+            </div>
+            <div class="security-cards">
+              <article class="security-card glass">
+                <div class="security-icon cyan">✦</div>
+                <h3>同一条写入路径</h3>
+                <p>CLI / MCP / 收件箱 / 交换包导入 / 提案应用 / 自动捕获都会经过同一闸门；收件箱落盘前已脱敏，导入时再次全量脱敏并合并 findings。</p>
+              </article>
+              <article class="security-card glass">
+                <div class="security-icon violet">◈</div>
+                <h3><code>sensitivity: private</code></h3>
+                <p>默认不参与检索、启动上下文、自动召回与 LLM 总结；星云图默认隐藏，标题掩码为 <code>🔒 私密条目</code>，且不参与标签/会话星团。</p>
+              </article>
+              <article class="security-card glass">
+                <div class="security-icon amber">⌂</div>
+                <h3>本机 UI 与仅环境变量的密钥</h3>
+                <p>管理页只监听 <code>127.0.0.1</code> 且没有鉴权；LLM API key 只从 <code>DAO_NEBULA_LLM_API_KEY</code> 读取，绝不打印或写入配置、仓库与日志。</p>
+              </article>
+              <div class="security-callout">
+                <strong>需要注意：</strong>项目库 <code>.dao-nebula/</code> 默认随 git 提交，<code>private</code> 记录正文仍会进入仓库。若内容完全不能入库，请放到全局库 <code>~/.dao-nebula/</code> 或自行加密/忽略。脱敏是规则与熵检测的最佳努力，不替代对敏感内容的谨慎判断。
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Quick start -->
+      <section class="section" id="quickstart">
+        <div class="container">
+          <div class="section-head">
+            <span class="kicker">09 · QUICK START</span>
+            <h2>从 clone 到第一条记忆</h2>
+            <p>Node.js ≥ 22.5（使用内置 <code>node:sqlite</code>）与 pnpm。首次写入自动初始化，无需先运行 <code>dn init</code>。</p>
+          </div>
+          <div class="quickstart-grid">
+            <div class="quickstart-side">
+              <article class="qs-card glass">
+                <span class="qs-step">01</span>
+                <div><h3>构建并让 <code>dn</code> 可用</h3><p>在仓库中安装依赖并构建，然后全局 link，或者用一个 alias 指向构建产物。把路径换成你的实际 clone 位置即可。</p></div>
+              </article>
+              <article class="qs-card glass">
+                <span class="qs-step">02</span>
+                <div><h3>在任意 git 仓库里直接使用</h3><p>首次 <code>dn add</code>、<code>dn handoff</code>、<code>dn capture</code> 或 MCP 写入都会自动创建 <code>&lt;repo&gt;/.dao-nebula/</code> 并登记仓库，供 <code>--all</code> 与管理页跨项目浏览。</p></div>
+              </article>
+              <article class="qs-card glass">
+                <span class="qs-step">03</span>
+                <div><h3>可选：插件、管理页与 MCP</h3><p><code>dn plugin install</code> 安装 OpenCode 自动记忆插件；<code>dn ui</code> 按需启动 3D 星云管理页；<code>dn mcp-config</code> 输出 MCP 配置片段。</p></div>
+              </article>
+              <div class="qs-links">
+                <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.md" target="_blank" rel="noopener noreferrer">完整中文 README ↗</a>
+                <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.en.md" target="_blank" rel="noopener noreferrer">English README ↗</a>
+                <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">架构文档 ↗</a>
+              </div>
+            </div>
+
+            <div class="code-window glass">
+              <div class="code-head">
+                <div class="code-title"><span class="panel-dots"><i></i><i></i><i></i></span><span>终端 · quick start</span></div>
+                <button class="copy-btn" id="copy-quickstart" type="button" data-copy-target="quickstart-code">复制命令</button>
+              </div>
+              <pre class="code-block" id="quickstart-code"><code><span class="c-comment"># 1. 获取并构建</span>
+git clone https://github.com/daosrc/dao-nebula-memory.git
+cd dao-nebula-memory
+pnpm install
+pnpm build
+
+<span class="c-comment"># 2. 让 dn 可用（二选一：全局 link 或 alias）</span>
+pnpm --dir packages/cli link --global
+<span class="c-comment"># alias dn="node --disable-warning=ExperimentalWarning /path/to/dao-nebula-memory/packages/cli/dist/index.js"</span>
+
+<span class="c-comment"># 3. 在任意 git 仓库中写入、检索与交接</span>
+cd /path/to/your/repo
+dn add "登录态改用 httpOnly cookie，有效期 7 天。" \
+  --kind decision --title "登录态存储" --tags auth,cookie --importance 4
+dn search "登录态"
+dn context --budget 1500
+dn handoff --auto
+
+<span class="c-comment"># 4. 可选：自动记忆插件 / 3D 管理页 / MCP 配置</span>
+dn plugin install                          <span class="c-comment"># 重启 OpenCode 后生效</span>
+dn ui                                      <span class="c-comment"># 打开 http://127.0.0.1:4173</span>
+dn mcp-config                              <span class="c-comment"># OpenCode V2 MCP 配置</span></code></pre>
+              <div class="code-foot">
+                <span>首次写入自动初始化</span><span>只读命令空库不报错</span><span><code>--disable-warning=ExperimentalWarning</code> 用于 <code>node:sqlite</code></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Limits -->
+      <section class="section section-tight" id="limits">
+        <div class="container">
+          <div class="boundary-panel glass">
+            <div class="boundary-head">
+              <span class="kicker">10 · DESIGN BOUNDARIES</span>
+              <h2>诚实的边界</h2>
+              <p>这些是当前版本有意做出的取舍，写清楚比夸大更有用。</p>
+            </div>
+            <div class="boundary-grid">
+              <div><strong>自动捕获是保守规则</strong><p>只捕获带显式持久线索的语句，不理解隐含约定。需要精确写入时用 <code>dn add</code> / MCP，或配置 LLM 让整合生成待审提案。</p></div>
+              <div><strong>关键词检索，不是向量库</strong><p>本地 FTS5 + 关键词/时近/重要度打分；自动召回用英文词 + 中文 2/3-gram。不做跨词语义/向量检索，仅专门支持中英文。</p></div>
+              <div><strong>面向个人 / 单仓库规模</strong><p><code>/api/records</code> 默认 200 条、上限 500 条；Canvas 实时渲染在记录量很大时帧率会下降。超出列表上限的数据依赖搜索或筛选。</p></div>
+              <div><strong>调度与平台限制</strong><p><code>dn scheduler install</code> 目前仅支持 macOS launchd；其他平台用 cron 定时运行 <code>dn consolidate --all --if-idle --quiet</code>。</p></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Final CTA -->
+      <section class="final-cta">
+        <div class="container final-cta-inner glass">
+          <div>
+            <span class="kicker">OPEN SOURCE · MIT</span>
+            <h2>给你的编码 Agent 一副长期记忆。</h2>
+            <p>在 GitHub 查看源码、架构文档与完整的中英文使用说明；欢迎 issue 与 PR。</p>
+          </div>
+          <div class="final-actions">
+            <a class="btn btn-primary" href="#quickstart">开始使用 <span aria-hidden="true">→</span></a>
+            <a class="btn btn-outline" href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">GitHub 仓库 ↗</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="#top"><img class="brand-logo" src="./assets/logo.svg" alt="" width="34" height="34" /><span class="brand-text">Dao Nebula Memory</span></a>
+          <p>面向编码 Agent 的跨会话长期记忆系统：文件优先、统一脱敏、时序化事实、规则驱动的自动记忆。</p>
+          <span class="footer-badge">MIT License · Open Source</span>
+        </div>
+        <div class="footer-col">
+          <h3>产品</h3>
+          <a href="#features">核心能力</a>
+          <a href="#workflow">工作原理</a>
+          <a href="#auto">自动记忆</a>
+          <a href="#dashboard">3D 星云管理页</a>
+          <a href="#quickstart">快速开始</a>
+        </div>
+        <div class="footer-col">
+          <h3>资源</h3>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.md" target="_blank" rel="noopener noreferrer">README（中文）</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/README.en.md" target="_blank" rel="noopener noreferrer">README（English）</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/docs/architecture.md" target="_blank" rel="noopener noreferrer">架构文档</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">参与贡献</a>
+        </div>
+        <div class="footer-col">
+          <h3>社区</h3>
+          <a href="https://github.com/daosrc/dao-nebula-memory" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/issues" target="_blank" rel="noopener noreferrer">Issues / 功能建议</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">安全漏洞报告</a>
+          <a href="https://github.com/daosrc/dao-nebula-memory/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+        </div>
+      </div>
+      <div class="container footer-bottom">
+        <span>© 2026 Dao Nebula Memory contributors</span>
+        <span>静态宣传站点 · 无追踪脚本 · 星云演示数据来自 graph-test</span>
+      </div>
+    </footer>
+
+    <script src="./assets/graph-data.js"></script>
+    <script src="./assets/nebula.js"></script>
+    <script src="./assets/site.js"></script>
+  </body>
+</html>

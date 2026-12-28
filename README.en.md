@@ -13,7 +13,7 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 - **Low-cost automatic memory (OpenCode plugin)**: on session idle/compact/delete, **local rules** capture explicit persistent conventions and maintain one session digest; on each prompt, a local recall runs and only injects a small snippet when there is a hit (default budget 240 tokens, at most 3 records). The plugin does not call an LLM, make network requests, or start a web service.
 - **Portable, few dependencies**: no external services are required; the only optional external dependency is any OpenAI-compatible LLM API configured via environment variables. Exchange bundles (`manifest.json + records.jsonl + journal.jsonl`) can migrate memories without this tool.
 
-> A deeper architecture reference (in Chinese) is available at [`docs/architecture.md`](docs/architecture.md).
+> A deeper architecture reference (in Chinese) is available at [`docs/architecture.md`](docs/architecture.md). The zero-build landing page source lives in [`site/`](site/README.md) (deploy workflow: `.github/workflows/pages.yml`).
 
 ## Contents
 

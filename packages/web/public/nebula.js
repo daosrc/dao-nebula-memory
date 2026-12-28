@@ -70,18 +70,20 @@
   }
 
   window.createNebulaGalaxy = function createNebulaGalaxy(opts = {}) {
+  const EMBED = Boolean(opts.embed);
+  const dummy = () => document.createElement('div');
   // ───────────────────────── DOM ─────────────────────────
   const canvas = opts.canvas || document.getElementById('nebula-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
   const panelHost = opts.panelHost || document.getElementById('detail-panel');
-  const tooltipEl = opts.tooltip || document.getElementById('nebula-tooltip');
-  const loadingEl = opts.loading || document.getElementById('nebula-loading');
-  const bannerEl = opts.banner || document.getElementById('focus-banner');
-  const focusTextEl = opts.focusText || document.getElementById('focus-text');
-  const speedEl = opts.speed || document.getElementById('speed');
+  const tooltipEl = opts.tooltip || document.getElementById('nebula-tooltip') || dummy();
+  const loadingEl = opts.loading || document.getElementById('nebula-loading') || dummy();
+  const bannerEl = opts.banner || document.getElementById('focus-banner') || dummy();
+  const focusTextEl = opts.focusText || document.getElementById('focus-text') || dummy();
+  const speedEl = opts.speed || document.getElementById('speed') || dummy();
   const speedLabelEl = opts.speedLabel || document.getElementById('speed-label');
-  const btnSpin = opts.btnSpin || document.getElementById('btn-spin');
-  const filtersEl = opts.filters || document.getElementById('filters');
+  const btnSpin = opts.btnSpin || document.getElementById('btn-spin') || dummy();
+  const filtersEl = opts.filters || document.getElementById('filters') || dummy();
   const btnFilters = opts.btnFilters || document.getElementById('btn-filters');
   const viewRoot = opts.viewRoot || document.getElementById('view-nebula');
   const focusClearEl = opts.focusClear || document.getElementById('focus-clear');
@@ -471,9 +473,9 @@
     lastT: 0,
     spin: 0.65,
     spinFactor: 1,
-    speed: 0.4, // 20%（50% = 原默认速度）
-    autoSpin: true,
-    filtersVisible: true,
+    speed: EMBED ? clamp(Number(opts.spinSpeed) || 0.36, 0.05, 2) : 0.4, // 20%（50% = 原默认速度）
+    autoSpin: EMBED ? opts.autoSpin !== false : true,
+    filtersVisible: !EMBED,
     basePitch: 0.86,
     dragYaw: 0,
     dragPitch: 0,
@@ -911,6 +913,14 @@
       tooltipEl.classList.add('hidden');
       return;
     }
+    if (EMBED) {
+      // 嵌入模式：只显示节点标签，不显示类型/状态/重要度，也不引导点击。
+      tooltipEl.innerHTML = `
+        <div class="tt-title tt-title-only"><span class="tt-dot" style="--c:${node.color}"></span><span>${esc(node.label)}</span></div>`;
+      tooltipEl.classList.remove('hidden');
+      positionTooltip();
+      return;
+    }
     const isRecord = node.type === 'record';
     const status = STATUS_META[node.status] || { label: node.status, color: '#c4b5fd' };
     const title = isRecord ? node.label : node.type === 'tag' ? `${node.label} · 标签星团` : `会话 ${node.label} · 会话轨迹`;
@@ -978,7 +988,7 @@
     if (force || id !== state.hoverId) {
       state.hoverId = id;
       renderTooltip(hit);
-      canvas.classList.toggle('pointer', Boolean(hit));
+      if (!EMBED) canvas.classList.toggle('pointer', Boolean(hit));
     } else if (hit) {
       positionTooltip();
     }
@@ -1477,9 +1487,11 @@
           ctx.stroke();
           ctx.globalCompositeOperation = 'source-over';
           ctx.globalAlpha = 1;
-          drawPillLabel(n.type === 'record' ? n.label : n.type === 'tag' ? `${n.label} · 标签星团` : `会话 ${n.label}`, n.px, n.py - n.pr * 2.5 - 11, {
-            size: 12, weight: 600, border: 'rgba(180,160,255,.35)', bg: 'rgba(9,6,24,.86)', maxW: 260, force: true,
-          });
+          if (!EMBED) {
+            drawPillLabel(n.type === 'record' ? n.label : n.type === 'tag' ? `${n.label} · 标签星团` : `会话 ${n.label}`, n.px, n.py - n.pr * 2.5 - 11, {
+              size: 12, weight: 600, border: 'rgba(180,160,255,.35)', bg: 'rgba(9,6,24,.86)', maxW: 260, force: true,
+            });
+          }
         }
       }
       if (state.searchActive) {
@@ -1700,6 +1712,7 @@
     try { canvas.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left, y = e.clientY - rect.top;
+    if (EMBED) return;
     const hit = hitTest(x, y);
     if (hit) {
       selectNode(hit.id);
@@ -1737,7 +1750,7 @@
   }
 
   window.addEventListener('keydown', (e) => {
-    if (!state.active) return;
+    if (!state.active || EMBED) return;
     const t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (e.key === 'Escape') {
@@ -1758,11 +1771,15 @@
   // 速度滑块使用百分比：20% 默认；50% 对应改造前的默认速度（约慢 60%）
   const FILTERS_STORAGE_KEY = 'dao-nebula:filters-visible';
   function syncSpeed() {
+    if (EMBED) {
+      state.speed = clamp(Number(opts.spinSpeed) || 0.36, 0.05, 2);
+      return;
+    }
     const pct = clamp(Number(speedEl.value) || 20, 5, 100);
     state.speed = pct / 50;
     if (speedLabelEl) speedLabelEl.textContent = `${Math.round(pct)}%`;
   }
-  speedEl.addEventListener('input', syncSpeed);
+  if (!EMBED) speedEl.addEventListener('input', syncSpeed);
   syncSpeed();
 
   function setFiltersVisible(visible, persist = true) {
@@ -1779,7 +1796,7 @@
     }
   }
   if (btnFilters) btnFilters.addEventListener('click', () => setFiltersVisible(!state.filtersVisible));
-  {
+  if (!EMBED) {
     let initialVisible = window.innerWidth > 1024;
     try {
       const saved = localStorage.getItem(FILTERS_STORAGE_KEY);
@@ -1788,8 +1805,10 @@
     } catch (_) { /* ignore */ }
     setFiltersVisible(initialVisible, false);
   }
-  document.getElementById('btn-reset').addEventListener('click', resetView);
-  document.getElementById('btn-random').addEventListener('click', () => {
+  const btnReset = opts.btnReset || document.getElementById('btn-reset');
+  if (btnReset) btnReset.addEventListener('click', resetView);
+  const btnRandom = opts.btnRandom || document.getElementById('btn-random');
+  if (btnRandom) btnRandom.addEventListener('click', () => {
     const pool = recordNodes.filter((n) => n.visible && n.status === 'active' && (adjacency.get(n.id) || []).length > 0);
     if (!pool.length) return;
     let id;

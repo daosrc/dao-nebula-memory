@@ -13,7 +13,7 @@
 - **低消耗自动记忆（OpenCode 插件）**：会话空闲/压缩/结束时用**本地规则**捕获显式约定并维护一条会话摘要；每次 prompt 只在本地召回并仅在有命中时注入少量相关记忆（默认 240 tokens、≤3 条）。插件不调用 LLM、不发网络请求、不启动 Web 服务。
 - **可迁移、少依赖**：不依赖任何外部服务；唯一可选的外部依赖是任意 OpenAI 兼容的 LLM 接口（通过环境变量配置）。交换包 `manifest.json + records.jsonl + journal.jsonl` 可脱离本工具迁移。
 
-> 详细中文架构说明见 [`docs/architecture.md`](docs/architecture.md)。
+> 详细中文架构说明见 [`docs/architecture.md`](docs/architecture.md)；零构建宣传站点源码见 [`site/`](site/README.md)（部署工作流：`.github/workflows/pages.yml`）。
 
 ## 目录
 

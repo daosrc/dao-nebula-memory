@@ -309,8 +309,8 @@ html[lang="en"] .hero-lead { line-height: 1.8; }
 }
 .galaxy-tooltip .tt-title { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; line-height: 1.45; font-weight: 550; }
 .galaxy-tooltip .tt-title .tt-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 4px; flex: none; box-shadow: 0 0 8px var(--c); background: var(--c); }
-.galaxy-tooltip .tt-title-only { align-items: center; }
-.galaxy-tooltip .tt-title-only .tt-dot { margin-top: 0; }
+.galaxy-tooltip .tt-meta { margin-top: 4px; color: #9d95c8; font-size: 10.5px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.galaxy-tooltip .tt-meta .tt-chip { padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.06); color: #c5bcee; }
 .galaxy-loading {
   position: absolute; inset: 0; display: grid; place-items: center; z-index: 20;
   background: rgba(3, 2, 10, 0.96); color: #cfc4ff; font-size: 13px; letter-spacing: 1px;

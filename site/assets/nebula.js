@@ -71,6 +71,7 @@
 
   window.createNebulaGalaxy = function createNebulaGalaxy(opts = {}) {
   const EMBED = Boolean(opts.embed);
+  const LABELS = opts.labels || {};
   const dummy = () => document.createElement('div');
   // ───────────────────────── DOM ─────────────────────────
   const canvas = opts.canvas || document.getElementById('nebula-canvas');
@@ -128,12 +129,13 @@
       if (raw.type === 'record') {
         const isPrivate = raw.sensitivity === 'private';
         const meta = KIND_META[raw.kind] || { color: '#cbd5e1', label: raw.kind };
+        const kindLabel = (LABELS.kinds && LABELS.kinds[raw.kind]) || meta.label;
         const node = {
           ...raw,
           isPrivate,
           meta,
           color: meta.color,
-          kindLabel: meta.label,
+          kindLabel,
           baseR: 1.9 + raw.importance * 0.46 + (raw.pinned ? 0.4 : 0),
           deg: 0,
           wx: 0, wy: 0, wz: 0,
@@ -143,11 +145,12 @@
         nodes.push(node);
         nodeMap.set(node.id, node);
       } else {
+        const hubLabel = (LABELS.hubs && LABELS.hubs[raw.type]) || (raw.type === 'tag' ? '标签星团' : '会话轨迹');
         const node = {
           ...raw,
-          meta: { color: HUB_COLOR[raw.type], label: raw.type === 'tag' ? '标签星团' : '会话轨迹' },
+          meta: { color: HUB_COLOR[raw.type], label: hubLabel },
           color: HUB_COLOR[raw.type],
-          kindLabel: raw.type === 'tag' ? '标签星团' : '会话轨迹',
+          kindLabel: hubLabel,
           baseR: raw.type === 'tag' ? 1.95 : 1.65,
           deg: 0,
           wx: 0, wy: 0, wz: 0,
@@ -920,24 +923,25 @@
       tooltipEl.classList.add('hidden');
       return;
     }
-    if (EMBED) {
-      // 嵌入模式：只显示节点标签，不显示类型/状态/重要度，也不引导点击。
-      tooltipEl.innerHTML = `
-        <div class="tt-title tt-title-only"><span class="tt-dot" style="--c:${node.color}"></span><span>${esc(node.label)}</span></div>`;
-      tooltipEl.classList.remove('hidden');
-      positionTooltip();
-      return;
-    }
     const isRecord = node.type === 'record';
     const status = STATUS_META[node.status] || { label: node.status, color: '#c4b5fd' };
-    const title = isRecord ? node.label : node.type === 'tag' ? `${node.label} · 标签星团` : `会话 ${node.label} · 会话轨迹`;
+    const statusLabel = (LABELS.statuses && LABELS.statuses[node.status]) || status.label;
+    const privateLabel = LABELS.private || '私密';
+    const importanceLabel = LABELS.importance || '重要度';
+    const linkedMemories = (LABELS.linkedMemories || '{n} 条关联记忆').replace('{n}', node.deg);
+    const title = EMBED
+      ? node.label
+      : isRecord
+        ? node.label
+        : node.type === 'tag'
+          ? `${node.label} · ${node.kindLabel}`
+          : `会话 ${node.label} · ${node.kindLabel}`;
     const sub = isRecord
-      ? `<span class="tt-chip" style="color:${node.meta.color}">${esc(node.kindLabel)}</span><span class="tt-chip">${esc(status.label)}</span>${node.isPrivate ? '<span class="tt-chip">私密</span>' : ''}<span>重要度 ${node.importance}</span>${node.tags && node.tags.length ? `<span>#${esc(node.tags.slice(0, 3).join(' #'))}</span>` : ''}`
-      : `<span class="tt-chip">${node.deg} 条关联记忆</span>`;
+      ? `<span class="tt-chip" style="color:${node.meta.color}">${esc(node.kindLabel)}</span><span class="tt-chip">${esc(statusLabel)}</span>${node.isPrivate ? `<span class="tt-chip">${esc(privateLabel)}</span>` : ''}<span>${esc(importanceLabel)} ${node.importance}</span>${node.tags && node.tags.length ? `<span>#${esc(node.tags.slice(0, 3).join(' #'))}</span>` : ''}`
+      : `<span class="tt-chip">${esc(linkedMemories)}</span>`;
     tooltipEl.innerHTML = `
       <div class="tt-title"><span class="tt-dot" style="--c:${node.color}"></span><span>${esc(title)}</span></div>
-      <div class="tt-meta">${sub}</div>
-      <div class="tt-hint">点击聚焦${isRecord ? '关联节点' : '该星团'}</div>`;
+      <div class="tt-meta">${sub}</div>`;
     tooltipEl.classList.remove('hidden');
     positionTooltip();
   }

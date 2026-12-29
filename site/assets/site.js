@@ -105,6 +105,15 @@
     ['标签', 'Tag'],
     ['会话', 'Session'],
   ];
+  const TOOLTIP_LABELS_EN = {
+    kinds: { fact: 'Fact', decision: 'Decision', preference: 'Preference', constraint: 'Constraint', pitfall: 'Pitfall', procedure: 'Procedure', handoff: 'Handoff', episode: 'Episode', note: 'Note' },
+    statuses: { active: 'Active', pending_review: 'Pending review', superseded: 'Superseded', archived: 'Archived' },
+    hubs: { tag: 'Tag cluster', session: 'Session trail' },
+    importance: 'Importance',
+    private: 'Private',
+    linkedMemories: '{n} linked memories',
+  };
+
   function localizeGraphLabels(graph) {
     for (const node of graph.nodes || []) {
       if (typeof node.label !== 'string') continue;
@@ -145,6 +154,7 @@
       loading: $('#promo-loading'),
       spinSpeed: 0.38,
       autoSpin: !reduceMotion,
+      labels: IS_EN ? TOOLTIP_LABELS_EN : undefined,
       ...viewOpts,
     });
     try {

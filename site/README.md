@@ -27,11 +27,12 @@ python3 -m http.server 8137 --directory site
 `window.createNebulaGalaxy({ embed: true, canvas, tooltip, loading, spinSpeed, autoSpin, basePitch, roll, zoomFactor, centerX, centerY })` 只保留星云本身：
 
 - 自动旋转、拖拽旋转、滚轮缩放、双击复位；
-- 鼠标悬停节点只显示标签（脱敏后的 record 标题、`#标签` 或会话标签）；
+- 鼠标悬停节点显示完整信息：标题（脱敏后的 record 标题、`#标签` 或会话标签）与元信息行（类型、状态、私密标记、重要度、前 3 个标签；标签 / 会话节点显示关联记忆数）；不再显示「点击聚焦」提示；
+- 可选 `labels` 参数用于本地化类型、状态、重要度、私密标记与关联记忆数等文案（英文宣传页传入英文映射）；
 - 点击节点不会选中、聚焦或打开详情；`R` / `F` / `Esc` 快捷键、过滤面板、速度滑块、详情面板、时间回放与搜索均不参与；
 - 按 `spinSpeed` 控制旋转速度、`autoSpin` 控制是否自动旋转；
 - `basePitch` / `roll` / `zoomFactor` / `centerX` / `centerY` 为可选的嵌入相机参数，用于设置初始的宽幅倾斜星系盘面与落点；不传时使用原有默认值；
-- dashboard 不传 `embed` 时行为与之前完全一致。
+- dashboard 不传 `embed` 时仅移除了 tooltip 底部的点击提示，其余行为与之前一致。
 
 宣传站首屏的星云 canvas 铺满整屏作为背景，但只有右侧交互区（`#promo-nebula-hit`）会把悬停 / 拖拽 / 滚轮 / 双击转发给渲染器；左侧文案区域不触发星云交互。星云上方（`LIVE · 3D 星云视图 / 数据`）与下方（统计与操作提示）的说明条默认隐藏，在交互区悬停、触摸或键盘聚焦时显示，离开 / 失焦后隐藏。
 

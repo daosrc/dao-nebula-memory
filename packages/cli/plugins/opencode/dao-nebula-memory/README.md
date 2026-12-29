@@ -31,6 +31,7 @@ dn plugin status
 
 - `DAO_NEBULA_AUTO_CAPTURE=0`：关闭自动捕获（仍可手动 `dn capture`）
 - `DAO_NEBULA_AUTO_RECALL=0`：关闭自动召回（MCP/CLI 按需检索不受影响）
+- `DAO_NEBULA_AUTO_CWD`：显式指定自动捕获/召回的目标仓库目录；默认使用会话所在 git 仓库，会话在家目录等非 git 目录打开时会从工具调用里出现的仓库路径推断，推断不到则回退到会话目录
 - `DAO_NEBULA_RECALL_BUDGET`：自动召回的 token 预算，默认 `240`
 - `DAO_NEBULA_RECALL_LIMIT`：自动召回最多条数，默认 `3`
 - `DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES`：插件触发本地整理的冷却分钟数，默认 `5`

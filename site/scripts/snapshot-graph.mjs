@@ -108,12 +108,12 @@ for (const edge of graph.edges) {
 }
 
 const snapshot = {
-  source: 'graph-test',
+  source: 'dao-graph-test',
   sanitized: true,
   graph: {
     nodes,
     edges,
-    // Counts only; graph-test exposes records/tags/sessions/pending, all safe aggregate numbers.
+    // Counts only; dao-graph-test exposes records/tags/sessions/pending, all safe aggregate numbers.
     stats: {
       records: graph.stats.records,
       tags: graph.stats.tags,

@@ -435,7 +435,7 @@ html[lang="en"] .hero-lead { line-height: 1.8; }
 .integration-head { display: flex; align-items: center; gap: 12px; margin-bottom: 15px; }
 .integration-mark { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; flex: none; border: 1px solid transparent; font-size: 17px; font-family: var(--mono); font-weight: 600; }
 .integration-head h3 { margin: 0; font-size: 18px; font-weight: 690; }
-.integration-head span { display: block; margin-top: 2px; color: #918ab5; font-size: 11.5px; }
+.integration-head > div > span { display: block; margin-top: 2px; color: #918ab5; font-size: 11.5px; }
 .integration-card p { margin: 0; color: var(--muted); font-size: 13.8px; line-height: 1.78; }
 .mini-code { margin: 18px 0 0; padding: 14px; border-radius: 12px; border: 1px solid rgba(166, 149, 255, 0.12); background: var(--code-bg); overflow-x: auto; }
 .mini-code code { background: none; border: 0; padding: 0; color: #cfc7f2; font-size: 11.2px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; display: block; }

@@ -108,7 +108,7 @@
           <div class="metric">
             <strong>0</strong>
             <span class="metric-label">必需外部服务</span>
-            <p>仅可选接入任意 OpenAI 兼容 LLM：默认 <code>llmMode=agent</code> 运行时只读复用当前 OpenCode 模型与凭据，或切换 <code>env</code> 环境变量；其余能力全部本地运行。</p>
+            <p>仅可选接入任意 OpenAI 兼容 LLM：默认 <code>llmMode=agent</code> 运行时只读复用当前 OpenCode 模型与凭据；切换 <code>env</code> 后可在管理页设置表单填写 Base URL、API Key 与模型，确认后立即生效（API Key 仅存系统钥匙串）；其余能力全部本地运行。</p>
           </div>
           <div class="metric">
             <strong data-stat="records">1,320</strong>
@@ -491,7 +491,7 @@ dn recall "之前登录态用什么方案" --json</code></pre>
               <article class="security-card glass">
                 <div class="security-icon amber">⌂</div>
                 <h3>本机 UI 与不落盘的密钥</h3>
-                <p>管理页只监听 <code>127.0.0.1</code> 且没有鉴权；LLM 凭据仅在调用时读取到进程内存（默认 <code>llmMode=agent</code> 只读复用当前 Agent，或 <code>env</code> 模式的环境变量），绝不打印或写入配置、仓库与日志。</p>
+                <p>管理页只监听 <code>127.0.0.1</code> 且没有鉴权；LLM 凭据不会写入配置、记忆库或日志（默认 <code>llmMode=agent</code> 只读复用当前 Agent；<code>env</code> 模式可在设置表单填写，API Key 仅保存到 macOS 系统钥匙串），绝不打印。</p>
               </article>
             </div>
             <div class="security-callout">

@@ -108,7 +108,7 @@
           <div class="metric">
             <strong>0</strong>
             <span class="metric-label">Required external services</span>
-            <p>Optionally connect any OpenAI-compatible LLM: default <code>llmMode=agent</code> reuses the current OpenCode model and credentials read-only at runtime, or switch to <code>env</code> environment variables; everything else runs locally.</p>
+            <p>Optionally connect any OpenAI-compatible LLM: default <code>llmMode=agent</code> reuses the current OpenCode model and credentials read-only at runtime; switch to <code>env</code> to fill in Base URL, API Key, and model in the dashboard Settings form and apply after confirmation (the API key is stored only in the system keychain); everything else runs locally.</p>
           </div>
           <div class="metric">
             <strong data-stat="records">1,320</strong>
@@ -491,7 +491,7 @@ dn recall "what did we use for auth?" --json</code></pre>
               <article class="security-card glass">
                 <div class="security-icon amber">⌂</div>
                 <h3>Localhost UI &amp; non-persisted credentials</h3>
-                <p>The dashboard listens on <code>127.0.0.1</code> only and has no auth; LLM credentials are read into process memory only at call time (default <code>llmMode=agent</code> reuses the current Agent read-only, or <code>env</code> environment variables), and are never printed or written to config, repositories, or logs.</p>
+                <p>The dashboard listens on <code>127.0.0.1</code> only and has no auth; LLM credentials are never written to config, memory stores, or logs (default <code>llmMode=agent</code> reuses the current Agent read-only; in <code>env</code> mode the Settings form saves the API key only to the macOS system keychain) and are never printed.</p>
               </article>
             </div>
             <div class="security-callout">

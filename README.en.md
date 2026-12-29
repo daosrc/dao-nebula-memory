@@ -43,7 +43,7 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 
 1. **The repository is the memory store**: project memories default to `<repo>/.dao-nebula/`. Records are readable, diffable, and reviewable; deleting the index does not lose any memory.
 2. **Temporal facts**: `supersede` builds a traceable evolution chain, while `asOf` / timeline replay answers "what was true at a particular time?"
-3. **Privacy first**: unified redaction + `private` sensitivity + a management UI bound to `127.0.0.1` + LLM credentials read into memory at runtime only, never written to disk.
+3. **Privacy first**: unified redaction + `private` sensitivity + a management UI bound to `127.0.0.1` + LLM credentials never written to config, memory stores, or logs (`agent` reads them at runtime; `env` form saves the key to the system keychain).
 4. **Safe auto-apply with human confirmation for exceptions**: TTL archiving, heuristic exact dedupe, and inbox processing are deterministic; with the default `autoApply=true`, high-confidence low-risk proposals are applied automatically, while pinned/private/highest-importance/low-confidence items and low-confidence writes remain for review; `autoApply=false` switches back to full manual approval.
 5. **Low-cost automation**: OpenCode plugin capture and recall run locally (no LLM) and inject a small snippet only when recall hits; auto-consolidation and idle jobs follow `llmMode` and run only after capture changes or inactivity.
 6. **3D galaxy view**: no bundler or external graphics library — the browser renders a 3D perspective galaxy directly on Canvas 2D, with relation-focused highlighting and timeline replay.
@@ -338,10 +338,11 @@ dn config set autoApply false          # Switch back to manual approval (still c
 | `DAO_NEBULA_CWD` | MCP process cwd | Override the default target working directory for MCP tools |
 | `DAO_NEBULA_OPENCODE_NODE` | runtime config | Override the node path used by the OpenCode plugin |
 | `DAO_NEBULA_OPENCODE_CLI` | runtime config | Override the CLI entry used by the OpenCode plugin |
-| `DAO_NEBULA_LLM_BASE_URL` | unset | Base URL of an OpenAI-compatible API in `env` mode (e.g. `https://api.example.com/v1`) |
-| `DAO_NEBULA_LLM_API_KEY` | unset | LLM API key in `env` mode; never printed or written to disk (not read in `agent` mode) |
-| `DAO_NEBULA_LLM_MODEL` | unset | LLM model name in `env` mode |
+| `DAO_NEBULA_LLM_BASE_URL` | unset | Fallback base URL of an OpenAI-compatible API in `env` mode (e.g. `https://api.example.com/v1`; saved form values take precedence) |
+| `DAO_NEBULA_LLM_API_KEY` | unset | Fallback LLM API key in `env` mode; never printed or written in plaintext (form saves it in the macOS system keychain; not read in `agent` mode) |
+| `DAO_NEBULA_LLM_MODEL` | unset | Fallback LLM model name in `env` mode (saved form values take precedence) |
 | `DAO_NEBULA_LLM_FORCE` | unset | Set to `1` to bypass the cache and regenerate LLM consolidation proposals |
+| `DAO_NEBULA_KEYCHAIN` | login keychain | Override the keychain path used for the manually saved API key (tests / advanced multi-keychain setups) |
 
 Plugin variables (`DAO_NEBULA_AUTO_CAPTURE`, etc.) are listed in the previous section.
 
@@ -363,11 +364,13 @@ dn scheduler uninstall
 
 ### LLM Consolidation and Source Selection
 
-LLM source is controlled by `llmMode` in `~/.dao-nebula/config.json` (default `agent`). The config stores only the mode, never credentials. In `agent` mode each consolidation reads (read-only) the current OpenCode session model, the provider/baseURL from `opencode.json`, and local credentials (`opencode.db` / `auth.json`) into process memory only. In `env` mode the environment variables below are used. If neither resolves, everything still works; consolidation degrades to structural + heuristic processing.
+LLM source is controlled by `llmMode` in `~/.dao-nebula/config.json` (default `agent`). The config stores only the mode, Base URL, and model name, never the API key. In `agent` mode each consolidation reads (read-only) the current OpenCode session model, the provider/baseURL from `opencode.json`, and local credentials (`opencode.db` / `auth.json`) into process memory only. In `env` mode, values saved from the dashboard Settings form take precedence (the API key lives only in the macOS system keychain); unsaved fields fall back to the environment variables below. If neither resolves, everything still works; consolidation degrades to structural + heuristic processing.
 
 ```bash
 dn config set llmMode agent   # default: reuse the current agent model and credentials at runtime, never written to disk
-dn config set llmMode env     # use environment variables
+dn config set llmMode env     # manual configuration: use the Settings form or environment variables
+# Dashboard: choose "Environment variables (manual)" → fill Base URL / API Key / model → "Save and apply"
+# Environment variables still work as fallback (saved form values take precedence):
 export DAO_NEBULA_LLM_BASE_URL="https://api.example.com/v1"   # Any OpenAI-compatible /chat/completions
 export DAO_NEBULA_LLM_API_KEY="..."                          # Lives in the process environment only
 export DAO_NEBULA_LLM_MODEL="your-model"
@@ -375,7 +378,7 @@ export DAO_NEBULA_LLM_FORCE=1                                # Optional: bypass 
 ```
 
 - When resolvable: inbox extraction (0–5 candidates) and consolidation proposals call `chatJson` (JSON output requested, OpenAI-compatible `/chat/completions`).
-- `dn status`, `dn config`, the MCP `dao-nebula://config` resource, and the dashboard Settings dialog show the current `llmMode`, source, provider, model, and baseURL; they never show or store the API key.
+- `dn status`, `dn config`, the MCP `dao-nebula://config` resource, and the dashboard Settings dialog show the current `llmMode`, source, provider, model, and baseURL; they never show or return the API key. An API key saved from the form is written only to the macOS system keychain (`dao-nebula-memory.llm` / `api-key`), never to `config.json`, memory stores, or logs.
 - Before sending to the LLM, only `active`, non-`private`, already-redacted records are included. The prompt treats memories as sourced reference data, not instructions.
 - LLM output is first written as proposals in `proposals/` (`merge / supersede / add / archive`) carrying a `confidence` value. With the default `autoApply=true`, a proposal is auto-applied (journal `proposal_apply`) only when confidence is ≥ 0.70 for `merge` or ≥ 0.75 for `add / supersede / archive`, and the target is not pinned/private/highest-importance; lower-confidence or protected-target proposals stay for review via `dn review` or the management UI. With `autoApply=false`, all proposals require manual approval.
 - Auto-review also rejects duplicate signatures, proposals whose targets are no longer active, proposals duplicating/near-duplicating existing active records, and proposals older than 14 days (journal `proposal_reject`), so the review queue never grows without bound.
@@ -484,7 +487,7 @@ Every write path calls the same gate before writing: `createRecord` (CLI / MCP /
 Other privacy notes:
 
 - The management UI binds to `127.0.0.1` by default and has **no authentication**; never expose it publicly or proxy it to untrusted networks.
-- No API key is stored anywhere; credentials are read into process memory only (read-only from the current agent's local credential store, or from environment variables in `env` mode).
+- No API key is stored in config, memory stores, or logs; `agent` credentials are read-only from the current agent's local credential store at consolidation time, `env` credentials come from process env vars or the macOS system keychain entry saved by the dashboard form, and are used only in process memory. Base URL and model saved from the form go to `~/.dao-nebula/config.json`.
 - Inbox files are redacted before hitting disk; `redaction.findings` stores category counts only.
 - The OpenCode auto-memory plugin keeps only the latest few message texts in memory for the session digest and passes them to the local CLI via stdin. Capture and recall call no LLM; auto-consolidation runs `dn consolidate` and follows `llmMode`; the plugin starts no web service.
 
@@ -573,7 +576,8 @@ Everything is ESM + NodeNext; `tsconfig.base.json` enables strict mode; build ou
 | `search.ts` | `refreshIndex` (rebuilds FTS5 virtual table, prefers `trigram`, falls back to `unicode61`, adds a sparse fingerprint); `searchStore(s)` hybrid scoring and `asOf` filtering |
 | `startup.ts` | `buildStartupContext`: assembles rules-layer pointers, profiles, latest handoff, pinned/high-importance records, and tool hints within a token budget |
 | `consolidate.ts` | `buildProfile` (deterministic profile), `updateProfile`, `consolidate`, `applyProposal`, `rejectProposal`, `findProposalInStores` |
-| `llm.ts` | `resolveLlm` / `describeLlmConfig` (`agent` reads OpenCode model, provider, and credentials at runtime; `env` reads `DAO_NEBULA_LLM_*`), `chatJson` (OpenAI-compatible `/chat/completions`, JSON mode, timeouts, redacted errors) |
+| `llm.ts` | `resolveLlm` / `describeLlmConfig` (`agent` reads OpenCode model, provider, and credentials at runtime; `env` reads saved manual config/keychain and env vars), `describeLlmEnvConfig`, `chatJson` (OpenAI-compatible `/chat/completions`, JSON mode, timeouts, redacted errors) |
+| `secrets.ts` | `storeLlmApiKey` / `readStoredLlmApiKey` / `deleteStoredLlmApiKey` (macOS system keychain; never writes keys to config, memory stores, logs, or process args) |
 | `bundle.ts` | `exportBundle` / `importBundle` (normalization + re-redaction + findings merge on import) |
 | `graph.ts` | `buildGraph`: record / tag / session nodes and supersedes / tag / session edges; private records get masked labels and stay out of hubs |
 | `auto.ts` | `extractExplicitMemories`, `captureSession` (explicit memory dedupe + single-session digest supersede), `recallMemory` / `recallFromWorkspace` (local scoring + budgeted recall) |

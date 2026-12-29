@@ -32,6 +32,7 @@ function setup(): { ws: NebulaWorkspace; root: string; store: Store } {
   delete process.env.DAO_NEBULA_LLM_BASE_URL;
   delete process.env.DAO_NEBULA_LLM_API_KEY;
   delete process.env.DAO_NEBULA_LLM_MODEL;
+  process.env.DAO_NEBULA_KEYCHAIN = path.join(tempDir('nebula-empty-keychain-'), 'missing.keychain-db');
   const root = tempDir('nebula-repo-');
   fs.mkdirSync(path.join(root, '.git'), { recursive: true });
   const ws = openWorkspace(root);

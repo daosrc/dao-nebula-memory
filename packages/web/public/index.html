@@ -171,7 +171,7 @@
         <div class="modal-head">
           <div>
             <h2 id="settings-title">整合与自动整理设置</h2>
-            <p class="muted small">选择整合时的 LLM 来源与自动处理策略。凭据只在使用时从当前来源读取，不会写入 Dao Nebula 配置或记忆库。</p>
+            <p class="muted small">选择整合时的 LLM 来源与自动处理策略。自动模式凭据只在使用时从当前 Agent 读取；手动模式保存的 API Key 只写入系统钥匙串，不写入配置文件或记忆库。</p>
           </div>
           <button id="settings-close" class="modal-close" aria-label="关闭">✕</button>
         </div>
@@ -188,9 +188,27 @@
             <input type="radio" name="llmMode" value="env" />
             <div>
               <div class="settings-option-title">环境变量（手动配置）</div>
-              <div class="muted small">读取 <code>DAO_NEBULA_LLM_BASE_URL</code>、<code>DAO_NEBULA_LLM_API_KEY</code>、<code>DAO_NEBULA_LLM_MODEL</code>。</div>
+              <div class="muted small">在下方表单填写 <code>DAO_NEBULA_LLM_BASE_URL</code>、<code>DAO_NEBULA_LLM_API_KEY</code>、<code>DAO_NEBULA_LLM_MODEL</code>；确认保存后生效，并优先于进程环境变量。</div>
             </div>
           </label>
+        </div>
+
+        <div id="settings-env-form" class="settings-env-form hidden" aria-label="手动填写环境变量配置">
+          <div class="settings-env-title">填写连接信息</div>
+          <label class="settings-field" for="settings-env-base-url">
+            <span class="settings-field-label">Base URL <code>DAO_NEBULA_LLM_BASE_URL</code></span>
+            <input id="settings-env-base-url" type="url" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false" />
+          </label>
+          <label class="settings-field" for="settings-env-api-key">
+            <span class="settings-field-label">API Key <code>DAO_NEBULA_LLM_API_KEY</code></span>
+            <input id="settings-env-api-key" type="password" placeholder="请输入 API Key" autocomplete="new-password" spellcheck="false" />
+            <span id="settings-env-key-hint" class="settings-field-hint muted small"></span>
+          </label>
+          <label class="settings-field" for="settings-env-model">
+            <span class="settings-field-label">模型 <code>DAO_NEBULA_LLM_MODEL</code></span>
+            <input id="settings-env-model" type="text" placeholder="例如 deepseek-chat" autocomplete="off" spellcheck="false" />
+          </label>
+          <div id="settings-env-note" class="muted small">点击「保存并生效」后才写入配置；API Key 只保存在 macOS 系统钥匙串，不写入 <code>config.json</code>、记忆库或日志。</div>
         </div>
 
         <label class="settings-option settings-auto" id="settings-auto-apply-row">
@@ -204,10 +222,10 @@
         <div id="settings-preview" class="settings-preview"></div>
 
         <div class="modal-foot">
-          <span class="muted small">配置只保存模式选择到 <code>~/.dao-nebula/config.json</code>，不保存 API Key。</span>
+          <span class="muted small">配置保存到 <code>~/.dao-nebula/config.json</code>（Base URL 与模型）；API Key 仅存入系统钥匙串。</span>
           <div class="modal-actions">
             <button id="settings-cancel" class="btn">取消</button>
-            <button id="settings-save" class="btn primary">保存设置</button>
+            <button id="settings-save" class="btn primary">保存并生效</button>
           </div>
         </div>
       </div>

@@ -4,16 +4,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { spawnSync } from 'node:child_process';
 import {
+  deleteStoredLlmApiKey,
   describeLlmConfig,
+  describeLlmEnvConfig,
   readConfig,
   resolveLlm,
   resolveLlmConfig,
+  storeLlmApiKey,
   writeConfig,
 } from '../src/index.js';
 
 // 伪造凭据：运行时拼接，避免被密钥扫描器误报。
 const FAKE_KEY = ['test-agent', 'key-abcdefghijklmnopqrstuvwxyz'].join('-');
+const FAKE_ENV_KEY = ['test-env', 'key-zyxwvutsrqponmlkjihgfedcba'].join('-');
 
 function tempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -24,6 +29,23 @@ function clearLlmEnv(): void {
   delete process.env.DAO_NEBULA_LLM_API_KEY;
   delete process.env.DAO_NEBULA_LLM_MODEL;
   delete process.env.DAO_NEBULA_LLM_FORCE;
+  // 测试默认不读写真实登录钥匙串。
+  process.env.DAO_NEBULA_KEYCHAIN = path.join(tempDir('nebula-empty-keychain-'), 'missing.keychain-db');
+}
+
+function createTempKeychain(): string | null {
+  if (process.platform !== 'darwin') return null;
+  const kc = path.join(tempDir('nebula-keychain-'), 'test.keychain-db');
+  const create = spawnSync('security', ['create-keychain', '-p', 'testpass', kc], { encoding: 'utf8' });
+  if (create.status !== 0) return null;
+  const unlock = spawnSync('security', ['unlock-keychain', '-p', 'testpass', kc], { encoding: 'utf8' });
+  if (unlock.status !== 0) return null;
+  return kc;
+}
+
+function removeTempKeychain(kc: string): void {
+  spawnSync('security', ['delete-keychain', kc], { encoding: 'utf8' });
+  fs.rmSync(path.dirname(kc), { recursive: true, force: true });
 }
 
 function setEnvMode(): void {
@@ -136,6 +158,61 @@ test('env mode reads DAO_NEBULA_LLM_* and describeLlmConfig never exposes the ke
   assert.equal(resolved.config?.apiKey, FAKE_KEY);
   assert.equal(resolved.config?.source, 'env');
   assert.equal(resolveLlmConfig('env')?.model, 'env-model');
+});
+
+test('env mode manual form values persist non-secret config and store API key only in keychain', (t) => {
+  const kc = createTempKeychain();
+  if (!kc) {
+    t.skip('macOS keychain unavailable');
+    return;
+  }
+  try {
+    const globalDir = tempDir('nebula-manual-global-');
+    process.env.DAO_NEBULA_GLOBAL_DIR = globalDir;
+    clearLlmEnv();
+    process.env.DAO_NEBULA_KEYCHAIN = kc;
+
+    const specialKey = ['sk-test', 'quote"slash\\end'].join('-');
+    writeConfig({
+      llmMode: 'env',
+      llmEnvBaseUrl: 'https://manual.example.test/v1',
+      llmEnvModel: 'manual-model',
+    });
+    const stored = storeLlmApiKey(specialKey);
+    assert.deepEqual(stored, { ok: true });
+    const configRaw = fs.readFileSync(path.join(globalDir, 'config.json'), 'utf8');
+    assert.ok(!configRaw.includes(specialKey));
+    assert.ok(!configRaw.includes('apiKey'));
+
+    const status = describeLlmConfig('env');
+    assert.equal(status.configured, true);
+    assert.equal(status.model, 'manual-model');
+    assert.equal(status.baseUrl, 'https://manual.example.test/v1');
+    assert.ok(!JSON.stringify(status).includes(specialKey));
+
+    const form = describeLlmEnvConfig();
+    assert.equal(form.baseUrl, 'https://manual.example.test/v1');
+    assert.equal(form.model, 'manual-model');
+    assert.equal(form.apiKeyStored, true);
+    assert.equal(form.apiKeyFromEnv, false);
+    assert.ok(!JSON.stringify(form).includes(specialKey));
+    assert.equal(resolveLlmConfig('env')?.apiKey, specialKey);
+
+    // 表单保存的值优先于进程环境变量。
+    setEnvMode();
+    process.env.DAO_NEBULA_LLM_API_KEY = FAKE_ENV_KEY;
+    assert.equal(describeLlmConfig('env').model, 'manual-model');
+    assert.equal(resolveLlmConfig('env')?.apiKey, specialKey);
+
+    // 删除钥匙串凭据后回退到环境变量。
+    deleteStoredLlmApiKey();
+    assert.equal(describeLlmEnvConfig().apiKeyStored, false);
+    assert.equal(resolveLlmConfig('env')?.apiKey, FAKE_ENV_KEY);
+    delete process.env.DAO_NEBULA_LLM_API_KEY;
+    assert.equal(describeLlmConfig('env').configured, false);
+  } finally {
+    removeTempKeychain(kc);
+  }
 });
 
 test('agent mode resolves OpenCode JSONC provider, session model and local credential at runtime', () => {

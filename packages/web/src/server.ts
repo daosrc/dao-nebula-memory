@@ -10,6 +10,7 @@ import {
   buildGraph,
   consolidate,
   describeLlmConfig,
+  describeLlmEnvConfig,
   findProposalInStores,
   findRecordInStores,
   historyRecords,
@@ -20,6 +21,7 @@ import {
   rejectRecord,
   setPinned,
   storeFor,
+  storeLlmApiKey,
   writeConfig,
   type MemoryRecord,
   type NebulaConfig,
@@ -187,6 +189,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
     json(res, 200, {
       config,
       llm: describeLlmConfig(preview ?? config.llmMode),
+      llmEnv: describeLlmEnvConfig(),
       previewing: Boolean(preview && preview !== config.llmMode),
     });
     return true;
@@ -206,10 +209,49 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
       if (typeof body.autoApply !== 'boolean') throw new Error('autoApply 只支持 true 或 false');
       patch.autoApply = body.autoApply;
     }
-    if (Object.keys(patch).length === 0) throw new Error('缺少可保存的设置项（llmMode / autoApply）');
+    if (body.llmEnv !== undefined) {
+      if (!body.llmEnv || typeof body.llmEnv !== 'object' || Array.isArray(body.llmEnv)) {
+        throw new Error('llmEnv 格式无效');
+      }
+      if (patch.llmMode !== 'env') throw new Error('保存手动环境变量配置时 llmMode 必须为 env');
+      const env = body.llmEnv as Record<string, unknown>;
+      const baseUrl = typeof env.baseUrl === 'string' ? env.baseUrl.trim() : '';
+      const model = typeof env.model === 'string' ? env.model.trim() : '';
+      const apiKey = typeof env.apiKey === 'string' ? env.apiKey.trim() : '';
+      if (!baseUrl) throw new Error('请填写 Base URL');
+      let parsed: URL;
+      try {
+        parsed = new URL(baseUrl);
+      } catch {
+        throw new Error('Base URL 格式无效，需为 http:// 或 https:// 开头的地址');
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error('Base URL 只支持 http:// 或 https:// 协议');
+      }
+      if (parsed.username || parsed.password) {
+        throw new Error('Base URL 不应包含用户名或密码，请将 API Key 单独填写');
+      }
+      if (!model) throw new Error('请填写模型名称');
+      const currentEnv = describeLlmEnvConfig();
+      if (!apiKey && !currentEnv.apiKeyStored && !currentEnv.apiKeyFromEnv) {
+        throw new Error('请填写 API Key');
+      }
+      if (apiKey) {
+        const stored = storeLlmApiKey(apiKey);
+        if (!stored.ok) throw new Error(stored.reason);
+      }
+      patch.llmEnvBaseUrl = baseUrl;
+      patch.llmEnvModel = model;
+    }
+    if (Object.keys(patch).length === 0) throw new Error('缺少可保存的设置项（llmMode / autoApply / llmEnv）');
     const config = writeConfig(patch);
     ctx.ws = openWorkspace(ctx.ws.cwd);
-    json(res, 200, { ok: true, config, llm: describeLlmConfig(config.llmMode) });
+    json(res, 200, {
+      ok: true,
+      config,
+      llm: describeLlmConfig(config.llmMode),
+      llmEnv: describeLlmEnvConfig(),
+    });
     return true;
   }
 

@@ -39,8 +39,12 @@ export type LlmMode = 'agent' | 'env';
 export interface NebulaConfig {
   idleMinutes: number;
   autoArchiveDays: number;
-  /** LLM 整合配置来源：agent = 运行时从当前 Agent 读取（默认，不落盘）；env = DAO_NEBULA_LLM_* 环境变量。 */
+  /** LLM 整合配置来源：agent = 运行时从当前 Agent 读取（默认，不落盘）；env = 手动保存/环境变量配置。 */
   llmMode: LlmMode;
+  /** 手动模式（env）保存的 Base URL；空字符串表示回退到 DAO_NEBULA_LLM_BASE_URL。 */
+  llmEnvBaseUrl: string;
+  /** 手动模式（env）保存的模型名；空字符串表示回退到 DAO_NEBULA_LLM_MODEL。 */
+  llmEnvModel: string;
   /** 是否自动应用高置信度、低风险提案，并清理过期/失效/重复提案（默认 true）。 */
   autoApply: boolean;
 }
@@ -49,6 +53,8 @@ export const DEFAULT_CONFIG: NebulaConfig = {
   idleMinutes: 10,
   autoArchiveDays: 0,
   llmMode: 'agent',
+  llmEnvBaseUrl: '',
+  llmEnvModel: '',
   autoApply: true,
 };
 
@@ -60,6 +66,8 @@ export function readConfig(): NebulaConfig {
       idleMinutes: typeof raw.idleMinutes === 'number' && raw.idleMinutes >= 0 ? raw.idleMinutes : DEFAULT_CONFIG.idleMinutes,
       autoArchiveDays: typeof raw.autoArchiveDays === 'number' ? raw.autoArchiveDays : DEFAULT_CONFIG.autoArchiveDays,
       llmMode: raw.llmMode === 'env' ? 'env' : 'agent',
+      llmEnvBaseUrl: typeof raw.llmEnvBaseUrl === 'string' ? raw.llmEnvBaseUrl.trim() : '',
+      llmEnvModel: typeof raw.llmEnvModel === 'string' ? raw.llmEnvModel.trim() : '',
       autoApply: typeof raw.autoApply === 'boolean' ? raw.autoApply : DEFAULT_CONFIG.autoApply,
     };
   } catch {

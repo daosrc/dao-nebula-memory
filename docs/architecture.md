@@ -31,14 +31,15 @@
 | `types.ts` | 记录/提案/事件类型、`KINDS`/`STATUSES`/`SENSITIVITIES`、`SCHEMA_VERSION=1` |
 | `ids.ts` | ULID 风格 id（`mem_` / `prop_`）与时间戳 |
 | `redact.ts` | 脱敏闸门（规则见 README）、`redactFields` 汇总 findings |
-| `paths.ts` | 全局目录（`DAO_NEBULA_GLOBAL_DIR` 可覆盖）、git root 查找、配置与项目注册表 |
+| `paths.ts` | 全局目录（`DAO_NEBULA_GLOBAL_DIR` 可覆盖）、git root 查找、配置（`llmMode` / `autoApply` / 手动 Base URL 与模型）与项目注册表 |
+| `secrets.ts` | `storeLlmApiKey` / `readStoredLlmApiKey` / `deleteStoredLlmApiKey`：macOS 系统钥匙串读写（不写配置/记忆库/日志，也不把密钥放进进程参数） |
 | `store.ts` | `Store` 类：Markdown 序列化/解析、journal/proposals/inbox/profile/cache 读写；`createRecord` 是记录构造 + 去敏的唯一入口 |
 | `workspace.ts` | `openWorkspace(cwd)` → repoRoot/projectDir/globalDir/config/stores；`readStores`/`writeStore`/`ensureProject`/`ensureGlobal`（首次写入自动初始化项目库/全局库并登记到 `projects.json`；非 git 家目录落到 `~/.dao-nebula/projects/<目录名>/`） |
 | `records.ts` | `addRecord`、`supersedeRecord`（未指定字段继承旧条目）、`archiveRecord`、`approveRecord`、`rejectRecord`、`setPinned`、`historyRecords`、`findRecordInStores` |
 | `search.ts` | `refreshIndex`：重建 FTS5 虚表（优先 `trigram`，不支持时降级 `unicode61`）+ 稀疏 fingerprint；`searchStore`/`searchStores` 混合打分与 `asOf` 过滤 |
 | `startup.ts` | `buildStartupContext`：按 token 预算（约 4 字符/token 估算）拼装 L0 规则指针、画像、最近交接、置顶/高重要度结论与工具提示 |
 | `consolidate.ts` | `buildProfile`（确定性画像）、`updateProfile`、`consolidate`、`applyProposal`、`rejectProposal`、`findProposalInStores` |
-| `llm.ts` | `resolveLlm` / `resolveLlmConfig` / `describeLlmConfig`（`agent` 运行时只读读取 OpenCode 配置、会话模型与凭据；`env` 读取 `DAO_NEBULA_LLM_*`）、`llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误脱敏） |
+| `llm.ts` | `resolveLlm` / `resolveLlmConfig` / `describeLlmConfig`（`agent` 运行时只读读取 OpenCode 配置、会话模型与凭据；`env` 读取手动表单保存的 Base URL/模型与钥匙串 API Key，未保存字段回退 `DAO_NEBULA_LLM_*`）、`describeLlmEnvConfig`、`llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误脱敏） |
 | `bundle.ts` | `exportBundle` / `importBundle`（导入规范化 + 再次脱敏 + findings 合并） |
 | `graph.ts` | `buildGraph`：record / tag / session 节点与 supersedes / tag / session 边，私密记录标签掩码且不参与星团 |
 | `auto.ts` | `extractExplicitMemories`（持久线索规则抽取）、`captureSession`（显式记忆去重 + 单会话摘要 supersede）、`recallMemory`/`recallFromWorkspace`（本地打分 + token 预算召回） |
@@ -65,7 +66,7 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 2. **收件箱**：读取 `inbox/*.{md,txt,json}`（JSON 可携带已脱敏文本与 `findings`），再脱敏并合并 findings；配置 LLM 时调用 `extractInboxWithLlm` 生成 0–5 条 `pending_review` 候选；否则存一条 `episode`（`pending_review`，带 `priorFindings` 保留审计计数）。文件移入 `inbox/processed/`。
 3. **自动审核**：先清理已有提案——重复签名、目标失效、与现有记录重复/近重复、超过 14 天未处理的提案自动拒绝并写 `proposal_reject` journal；`autoApply=true` 时自动应用达标的已有提案。
 4. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成；默认立即自动应用（涉及私密或待合并记录置顶时留待审核）。
-5. **LLM 提案**：LLM 来源由 `config.json` 的 `llmMode` 决定（默认 `agent`：运行时只读读取当前 OpenCode 会话模型、provider 的 `baseURL` 与本地凭据库，密钥只在进程内存中；`env` 读取 `DAO_NEBULA_LLM_*`；`--no-llm` 强制跳过）；仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`，提示词附带 pending 提案摘要并要求输出 `confidence`、禁止重复 pending 与生成元记忆；`sanitizeProposals` 严格校验类型、active 非私密 id 引用、字段长度与 `confidence`，最多 12 条（提示词要求 ≤8）。生成后按自动审核策略应用或留存，缓存键按应用后的 active 集合写入。
+5. **LLM 提案**：LLM 来源由 `config.json` 的 `llmMode` 决定（默认 `agent`：运行时只读读取当前 OpenCode 会话模型、provider 的 `baseURL` 与本地凭据库，密钥只在进程内存中；`env` 读取管理页表单保存的 Base URL/模型与 macOS 钥匙串 API Key，未保存值回退 `DAO_NEBULA_LLM_*`；`--no-llm` 强制跳过）；仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`，提示词附带 pending 提案摘要并要求输出 `confidence`、禁止重复 pending 与生成元记忆；`sanitizeProposals` 严格校验类型、active 非私密 id 引用、字段长度与 `confidence`，最多 12 条（提示词要求 ≤8）。生成后按自动审核策略应用或留存，缓存键按应用后的 active 集合写入。
 6. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`；报告新增 `autoApply`、`autoApplied`、`autoRejected`、`pendingProposals`。
 
 `applyProposal`：

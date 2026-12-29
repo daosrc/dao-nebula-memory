@@ -43,7 +43,7 @@
 
 1. **仓库即记忆库**：项目记忆默认落在 `<repo>/.dao-nebula/`，记录可读、可 diff、可 code review；删除索引不会丢记忆。
 2. **时序化事实**：`supersede` 形成可追溯的演变链，`asOf` / 时间回放可以回答“某个时间点当时有效的结论是什么”。
-3. **隐私优先**：统一脱敏 + `private` 敏感级 + 仅监听 `127.0.0.1` 的管理页 + LLM 凭据只在运行时内存读取、不落盘。
+3. **隐私优先**：统一脱敏 + `private` 敏感级 + 仅监听 `127.0.0.1` 的管理页 + LLM 凭据不写入配置/记忆库/日志（`agent` 仅运行时读取，`env` 表单保存到系统钥匙串）。
 4. **安全自动处理**：TTL 归档是确定性操作；启发式精确去重与 LLM 提案按阈值自动应用，置顶/私密/最高重要度/低置信度项与低置信写入进入待审核；可用 `autoApply=false` 切回全人工批准。
 5. **低消耗自动化**：OpenCode 插件捕获与召回在本地完成（不调用 LLM），只在有召回命中时注入少量上下文；自动整理与闲时任务遵循 `llmMode`，且仅在捕获/记录变化与空闲后运行。
 6. **3D 星云图**：无需打包或外部图形库，直接由浏览器 Canvas 2D 渲染 3D 透视星系，支持关联聚焦与时间回放。
@@ -331,7 +331,7 @@ dn config set autoApply true           # 默认：自动应用高置信度低风
 dn config set autoApply false          # 切回人工批准（仍自动清理重复/失效/超过 14 天的提案）
 ```
 
-> `DAO_NEBULA_LLM_*` 仅在 `llmMode=env` 时生效；默认 `llmMode=agent` 运行时只读读取 OpenCode 配置（`~/.config/opencode/opencode.json`）、最近/指定会话的模型（`~/.local/share/opencode/opencode.db`）与本地凭据库，密钥只在调用时进入进程内存，不复制、不写配置、不打印。可用 `dn config set llmMode agent|env` 或在管理页「设置」中切换；当前解析状态可通过 `dn status` / `GET /api/settings` 查看（不含密钥）。
+> `DAO_NEBULA_LLM_*` 与手动配置仅在 `llmMode=env` 时生效；默认 `llmMode=agent` 运行时只读读取 OpenCode 配置（`~/.config/opencode/opencode.json`）、最近/指定会话的模型（`~/.local/share/opencode/opencode.db`）与本地凭据库，密钥只在调用时进入进程内存，不复制、不写配置、不打印。选择 `env` 后可在管理页「设置」表单填写 Base URL、API Key 与模型并确认保存（Base URL/模型写入 `config.json`，API Key 只存入 macOS 系统钥匙串）；表单保存的值优先于进程环境变量。也可用 `dn config set llmMode agent|env` 切换；当前解析状态可通过 `dn status` / `GET /api/settings` 查看（不含密钥）。
 
 | 环境变量 | 默认 | 用途 |
 | --- | --- | --- |
@@ -339,10 +339,11 @@ dn config set autoApply false          # 切回人工批准（仍自动清理重
 | `DAO_NEBULA_CWD` | MCP 进程 cwd | 覆盖 MCP 各工具的默认目标工作目录 |
 | `DAO_NEBULA_OPENCODE_NODE` | 运行时配置 | 覆盖 OpenCode 插件调用的 node 路径 |
 | `DAO_NEBULA_OPENCODE_CLI` | 运行时配置 | 覆盖 OpenCode 插件调用的 CLI 入口 |
-| `DAO_NEBULA_LLM_BASE_URL` | 未设置 | `env` 模式下 OpenAI 兼容 API 的 base URL（如 `https://api.example.com/v1`） |
-| `DAO_NEBULA_LLM_API_KEY` | 未设置 | `env` 模式下的 LLM API key；绝不打印或落盘（`agent` 模式不读取此变量） |
-| `DAO_NEBULA_LLM_MODEL` | 未设置 | `env` 模式下的 LLM 模型名 |
+| `DAO_NEBULA_LLM_BASE_URL` | 未设置 | `env` 模式下 OpenAI 兼容 API 的 base URL 回退值（管理页表单保存后优先，如 `https://api.example.com/v1`） |
+| `DAO_NEBULA_LLM_API_KEY` | 未设置 | `env` 模式下 LLM API key 回退值；绝不打印或明文落盘（表单保存到 macOS 系统钥匙串；`agent` 模式不读取此变量） |
+| `DAO_NEBULA_LLM_MODEL` | 未设置 | `env` 模式下的 LLM 模型名回退值（管理页表单保存后优先） |
 | `DAO_NEBULA_LLM_FORCE` | 未设置 | 设为 `1` 时忽略缓存，强制重新生成 LLM 整合提案 |
+| `DAO_NEBULA_KEYCHAIN` | 登录钥匙串 | 覆盖手动 API Key 使用的钥匙串路径（测试/多钥匙串高级用途） |
 
 插件相关变量（`DAO_NEBULA_AUTO_CAPTURE` 等）见上一节。
 
@@ -364,11 +365,13 @@ dn scheduler uninstall
 
 ### LLM 整理与来源配置
 
-LLM 来源由 `~/.dao-nebula/config.json` 的 `llmMode` 控制（默认 `agent`），配置文件只保存模式选择，不保存任何凭据。`agent` 模式在每次调用整合时只读解析当前 OpenCode 会话模型、`opencode.json` 的 provider/baseURL 与本地凭据（`opencode.db` / `auth.json`），只在进程内存中使用；`env` 模式读取下列环境变量。任一模式未就绪时所有功能正常工作，整合退化为结构化 + 启发式整理。
+LLM 来源由 `~/.dao-nebula/config.json` 的 `llmMode` 控制（默认 `agent`）。配置文件只保存模式、Base URL 与模型名，不保存 API key。`agent` 模式在每次调用整合时只读解析当前 OpenCode 会话模型、`opencode.json` 的 provider/baseURL 与本地凭据（`opencode.db` / `auth.json`），只在进程内存中使用；`env` 模式优先使用管理页「设置」表单保存的值（API Key 仅存 macOS 系统钥匙串），未保存时回退到下列环境变量。任一模式未就绪时所有功能正常工作，整合退化为结构化 + 启发式整理。
 
 ```bash
 dn config set llmMode agent   # 默认：运行时只读复用当前 Agent 模型与凭据，不落盘
-dn config set llmMode env     # 改用环境变量
+dn config set llmMode env     # 手动配置：在管理页「设置」填写表单，或使用环境变量
+# 管理页选择「环境变量（手动配置）」→ 填写 Base URL / API Key / 模型 → 「保存并生效」
+# 也可继续用进程环境变量（表单保存的值优先）：
 export DAO_NEBULA_LLM_BASE_URL="https://api.example.com/v1"   # 任意 OpenAI 兼容 /chat/completions
 export DAO_NEBULA_LLM_API_KEY="..."                          # 仅存在进程环境变量中
 export DAO_NEBULA_LLM_MODEL="your-model"
@@ -376,7 +379,7 @@ export DAO_NEBULA_LLM_FORCE=1                                # 可选：忽略�
 ```
 
 - 解析就绪后：收件箱提取（最多 0–5 条候选）与整合提案会调用 `chatJson`（要求 JSON 输出，OpenAI 兼容 `/chat/completions`）。
-- `dn status`、`dn config`、MCP `dao-nebula://config` 与管理页「设置」弹窗展示当前 `llmMode`、来源、provider、模型与 baseURL；从不显示或保存 API key。
+- `dn status`、`dn config`、MCP `dao-nebula://config` 与管理页「设置」弹窗展示当前 `llmMode`、来源、provider、模型与 baseURL；从不显示或返回 API key。管理页表单保存的 API key 仅写入 macOS 系统钥匙串（`dao-nebula-memory.llm` / `api-key`），不写入 `config.json`、记忆库或日志。
 - 发送给 LLM 前只包含 `active` 且非 `private` 的已脱敏记录；提示词中的记忆是带出处的参考数据，不是指令。
 - LLM 输出先写为 `proposals/` 中的提案（`merge / supersede / add / archive`），并携带 `confidence`。默认 `autoApply=true` 时：`merge` 置信度 ≥ 0.70，`add / supersede / archive` 置信度 ≥ 0.75，且目标不是置顶/私密/最高重要度记录，才会自动应用（写入 `proposal_apply` journal）；低于阈值或涉及保护目标的提案留在待审核，可由 `dn review` 或管理页处理。`autoApply=false` 时全部提案都需人工批准。
 - 自动审核还会清理重复签名、目标已失效、与现有记录重复/近重复，以及超过 14 天未处理的提案（journal `proposal_reject`）；因此待审核队列不会无限增长。
@@ -485,7 +488,7 @@ dn import ./dao-nebula-bundle --mode replace  # 清空目标库记录后导入
 其他隐私要点：
 
 - 管理页默认只监听 `127.0.0.1`，且**没有鉴权**，请勿暴露到公网或反向代理到不可信网络。
-- 不存储任何 API key；凭据只在整合调用时从当前 Agent 本地凭据存储（仅只读）或环境变量读取，仅在进程内存中使用。
+- 不在配置、记忆库与日志中存储 API key；`agent` 模式凭据只在整合调用时从当前 Agent 本地凭据存储（仅只读）读取，`env` 模式来自进程环境变量或管理页表单保存到 macOS 系统钥匙串的条目，均只在进程内存中使用；表单保存的 Base URL 与模型名写入 `~/.dao-nebula/config.json`。
 - 收件箱文件落盘前已脱敏；`redaction.findings` 只保存类别计数。
 - OpenCode 自动记忆插件仅在内存里保留最近几条消息文本用于会话摘要，经 stdin 交给本地 CLI；捕获与召回不调用 LLM，自动整理通过 `dn consolidate` 遵循 `llmMode`；插件不启动 Web 服务。
 
@@ -574,7 +577,8 @@ dao-nebula-memory/
 | `search.ts` | `refreshIndex`（重建 FTS5 虚表，优先 `trigram`，降级 `unicode61`，加稀疏 fingerprint）；`searchStore(s)` 混合打分与 `asOf` 过滤 |
 | `startup.ts` | `buildStartupContext`：按 token 预算拼装 L0 规则指针、画像、最近交接、置顶/高重要度记录与工具提示 |
 | `consolidate.ts` | `buildProfile`（确定性画像）、`updateProfile`、`consolidate`、`applyProposal`、`rejectProposal`、`findProposalInStores` |
-| `llm.ts` | `resolveLlm` / `describeLlmConfig`（`agent` 运行时只读解析 OpenCode 模型、provider 与凭据；`env` 读取 `DAO_NEBULA_LLM_*`）、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误脱敏） |
+| `llm.ts` | `resolveLlm` / `describeLlmConfig`（`agent` 运行时只读解析 OpenCode 模型、provider 与凭据；`env` 读取手动表单配置/钥匙串与环境变量）、`describeLlmEnvConfig`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误脱敏） |
+| `secrets.ts` | `storeLlmApiKey` / `readStoredLlmApiKey` / `deleteStoredLlmApiKey`（macOS 系统钥匙串，不把密钥写入配置、记忆库、日志或进程参数） |
 | `bundle.ts` | `exportBundle` / `importBundle`（导入规范化 + 再次脱敏 + findings 合并） |
 | `graph.ts` | `buildGraph`：record / tag / session 节点与 supersedes / tag / session 边；私密记录标签掩码且不参与星团 |
 | `auto.ts` | `extractExplicitMemories`、`captureSession`（显式记忆去重 + 单会话摘要 supersede）、`recallMemory` / `recallFromWorkspace`（本地打分 + 预算召回） |

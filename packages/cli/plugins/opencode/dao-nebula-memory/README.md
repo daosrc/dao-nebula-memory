@@ -1,6 +1,6 @@
 # Dao Nebula Memory · OpenCode 插件
 
-低消耗的自动记忆 / 自动整理 / 自动召回插件（OpenCode V2 事件与 hook API）。捕获与召回全程在本地完成，不调用 LLM；自动整理通过 `dn consolidate` 按 `~/.dao-nebula/config.json` 的 `llmMode` 决定是否使用 LLM（默认 `agent`：运行时只读复用当前 Agent 模型与凭据，不落盘）。插件不会启动管理页 Web 服务。
+低消耗的自动记忆 / 自动整理 / 自动召回插件（OpenCode V2 事件与 hook API）。捕获与召回全程在本地完成，不调用 LLM；自动整理通过 `dn consolidate` 按 `~/.dao-nebula/config.json` 的 `llmMode` 决定是否使用 LLM（默认 `agent`：运行时只读复用当前 Agent 模型与凭据，不落盘；`env` 使用管理页表单/钥匙串或环境变量）。插件不会启动管理页 Web 服务。
 
 ## 安装
 

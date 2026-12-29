@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { readConfig, type LlmMode } from './paths.js';
+import { keychainAvailable, readStoredLlmApiKey } from './secrets.js';
 
 export interface LlmConfig {
   baseUrl: string;
@@ -38,16 +39,43 @@ interface AgentResolution {
   reason?: string;
 }
 
+/** 可安全暴露给状态输出 / 仪表盘的 env 手动表单状态（不含密钥）。 */
+export interface LlmEnvFormStatus {
+  baseUrl: string;
+  model: string;
+  savedBaseUrl: string;
+  savedModel: string;
+  apiKeyStored: boolean;
+  apiKeyFromEnv: boolean;
+  keychainAvailable: boolean;
+}
+
 /**
- * LLM provider configured through environment variables (`llmMode=env`).
- * The API key is never written to the memory store or logs.
+ * LLM provider configured through environment variables or the settings form
+ * (`llmMode=env`). Saved manual values take precedence over process env vars;
+ * the API key is stored only in the OS keychain and never written to config.
  */
 export function llmConfigFromEnv(): LlmConfig | null {
-  const baseUrl = process.env.DAO_NEBULA_LLM_BASE_URL?.trim();
-  const apiKey = process.env.DAO_NEBULA_LLM_API_KEY?.trim();
-  const model = process.env.DAO_NEBULA_LLM_MODEL?.trim();
+  const config = readConfig();
+  const baseUrl = config.llmEnvBaseUrl || process.env.DAO_NEBULA_LLM_BASE_URL?.trim();
+  const apiKey = readStoredLlmApiKey() ?? process.env.DAO_NEBULA_LLM_API_KEY?.trim();
+  const model = config.llmEnvModel || process.env.DAO_NEBULA_LLM_MODEL?.trim();
   if (!baseUrl || !apiKey || !model) return null;
   return { baseUrl, apiKey, model, source: 'env' };
+}
+
+/** 供管理页回填手动配置表单；绝不返回 API Key 明文。 */
+export function describeLlmEnvConfig(): LlmEnvFormStatus {
+  const config = readConfig();
+  return {
+    baseUrl: config.llmEnvBaseUrl || process.env.DAO_NEBULA_LLM_BASE_URL?.trim() || '',
+    model: config.llmEnvModel || process.env.DAO_NEBULA_LLM_MODEL?.trim() || '',
+    savedBaseUrl: config.llmEnvBaseUrl,
+    savedModel: config.llmEnvModel,
+    apiKeyStored: readStoredLlmApiKey() !== null,
+    apiKeyFromEnv: Boolean(process.env.DAO_NEBULA_LLM_API_KEY?.trim()),
+    keychainAvailable: keychainAvailable(),
+  };
 }
 
 function opencodeConfigDir(): string {
@@ -381,7 +409,8 @@ export function resolveLlm(
         info: { mode, configured: true, source: 'env', model: config.model, baseUrl: config.baseUrl },
       };
     }
-    const reason = '未设置 DAO_NEBULA_LLM_BASE_URL / DAO_NEBULA_LLM_API_KEY / DAO_NEBULA_LLM_MODEL';
+    const reason =
+      '环境变量模式尚未配置完整：请在管理页「设置」填写 Base URL、API Key 与模型并保存，或设置 DAO_NEBULA_LLM_BASE_URL / DAO_NEBULA_LLM_API_KEY / DAO_NEBULA_LLM_MODEL';
     return {
       config: null,
       reason,

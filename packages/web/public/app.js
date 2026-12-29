@@ -507,9 +507,47 @@
   // ---------------------------------------------------------------------------
   // Settings modal (LLM source)
   // ---------------------------------------------------------------------------
+  let settingsEnvState = null;
+
   function selectedSettingsMode() {
     const input = document.querySelector('input[name="llmMode"]:checked');
     return input ? input.value : 'agent';
+  }
+
+  function syncSettingsEnvVisibility(mode) {
+    const form = $('#settings-env-form');
+    if (form) form.classList.toggle('hidden', mode !== 'env');
+  }
+
+  function applySettingsEnvForm(env, { reset = false } = {}) {
+    if (!env) return;
+    settingsEnvState = env;
+    const baseUrl = $('#settings-env-base-url');
+    const model = $('#settings-env-model');
+    const apiKey = $('#settings-env-api-key');
+    if (reset) {
+      if (baseUrl) baseUrl.value = env.baseUrl || '';
+      if (model) model.value = env.model || '';
+      if (apiKey) apiKey.value = '';
+    }
+    if (apiKey) {
+      apiKey.placeholder = env.apiKeyStored
+        ? '已保存在系统钥匙串，留空保持不变'
+        : env.apiKeyFromEnv
+          ? '当前来自环境变量，填写可保存到钥匙串'
+          : '请输入 API Key';
+    }
+    const hint = $('#settings-env-key-hint');
+    if (hint) {
+      const platformNote = env.keychainAvailable === false ? '当前平台不支持 macOS 系统钥匙串，请改用环境变量。' : '';
+      hint.textContent =
+        platformNote ||
+        (env.apiKeyStored
+          ? 'API Key 已保存在 macOS 系统钥匙串；留空保持不变，填写新值会覆盖。'
+          : env.apiKeyFromEnv
+            ? '当前使用环境变量 DAO_NEBULA_LLM_API_KEY；在表单填写并确认后会保存到系统钥匙串。'
+            : '尚未配置 API Key；确认后保存到 macOS 系统钥匙串。');
+    }
   }
 
   function renderSettingsPreview(llm, previewing) {
@@ -541,7 +579,11 @@
         ${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
       </dl>
       ${llm.reason ? `<div class="settings-preview-reason">${esc(llm.reason)}</div>` : ''}
-      <div class="muted small" style="margin-top:8px">API Key 仅在调用时从当前来源临时读取，不会显示在此页面，也不会保存到配置文件。</div>`;
+      <div class="muted small" style="margin-top:8px">${
+        llm.mode === 'env'
+          ? '在下方表单填写 Base URL、API Key 与模型；点击「保存并生效」后才写入配置并生效。'
+          : 'API Key 仅在调用时从当前 Agent 临时读取，不会显示在此页面，也不会保存到配置文件。'
+      }</div>`;
   }
 
   function syncSettingsSelection(mode) {
@@ -562,10 +604,14 @@
 
   async function previewSettings(mode) {
     syncSettingsSelection(mode);
+    syncSettingsEnvVisibility(mode);
     renderSettingsPreview(null, true);
     try {
       const data = await api(`/api/settings?llmMode=${encodeURIComponent(mode)}`);
-      if (selectedSettingsMode() === mode) renderSettingsPreview(data.llm, Boolean(data.previewing));
+      if (selectedSettingsMode() === mode) {
+        renderSettingsPreview(data.llm, Boolean(data.previewing));
+        applySettingsEnvForm(data.llmEnv, { reset: false });
+      }
     } catch (err) {
       $('#settings-preview').innerHTML = `<div class="settings-preview-reason">读取失败：${esc(err.message)}</div>`;
     }
@@ -576,8 +622,11 @@
     $('#settings-preview').innerHTML = `<div class="muted small">正在读取配置状态…</div>`;
     try {
       const data = await api('/api/settings');
-      syncSettingsSelection(data.config?.llmMode || 'agent');
+      const mode = data.config?.llmMode || 'agent';
+      syncSettingsSelection(mode);
+      syncSettingsEnvVisibility(mode);
       syncAutoApplyToggle(data.config?.autoApply !== false);
+      applySettingsEnvForm(data.llmEnv, { reset: true });
       renderSettingsPreview(data.llm, false);
     } catch (err) {
       $('#settings-preview').innerHTML = `<div class="settings-preview-reason">读取失败：${esc(err.message)}</div>`;
@@ -591,14 +640,54 @@
   async function saveSettings() {
     const mode = selectedSettingsMode();
     const autoApply = Boolean($('#settings-auto-apply')?.checked);
+    const payload = { llmMode: mode, autoApply };
+    if (mode === 'env') {
+      const baseUrlInput = $('#settings-env-base-url');
+      const apiKeyInput = $('#settings-env-api-key');
+      const modelInput = $('#settings-env-model');
+      const baseUrl = (baseUrlInput?.value || '').trim();
+      const apiKey = (apiKeyInput?.value || '').trim();
+      const model = (modelInput?.value || '').trim();
+      if (!baseUrl) {
+        toast('请填写 Base URL', 'error');
+        baseUrlInput?.focus();
+        return;
+      }
+      try {
+        const parsed = new URL(baseUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+        if (parsed.username || parsed.password) throw new Error('credentials');
+      } catch (err) {
+        toast(
+          err instanceof Error && err.message === 'credentials'
+            ? 'Base URL 不应包含用户名或密码，请将 API Key 单独填写'
+            : 'Base URL 需为 http:// 或 https:// 开头的有效地址',
+          'error',
+        );
+        baseUrlInput?.focus();
+        return;
+      }
+      if (!model) {
+        toast('请填写模型名称', 'error');
+        modelInput?.focus();
+        return;
+      }
+      if (!apiKey && !settingsEnvState?.apiKeyStored && !settingsEnvState?.apiKeyFromEnv) {
+        toast('请填写 API Key', 'error');
+        apiKeyInput?.focus();
+        return;
+      }
+      payload.llmEnv = { baseUrl, model, ...(apiKey ? { apiKey } : {}) };
+    }
     const btn = $('#settings-save');
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      const data = await api('/api/settings', { method: 'POST', body: JSON.stringify({ llmMode: mode, autoApply }) });
+      const data = await api('/api/settings', { method: 'POST', body: JSON.stringify(payload) });
+      settingsEnvState = data.llmEnv || settingsEnvState;
       renderSettingsPreview(data.llm, false);
       toast(
-        `设置已保存：LLM ${mode === 'agent' ? '自动读取当前 Agent 模型' : '环境变量'}${
+        `设置已保存并生效：LLM ${mode === 'agent' ? '自动读取当前 Agent 模型' : '手动环境变量'}${
           data.llm?.configured ? `（${data.llm.model || data.llm.providerName || '已配置'}）` : `（当前未就绪：${data.llm?.reason || '未配置'}）`
         } · 自动处理安全提案：${autoApply ? '开启' : '关闭'}`,
         data.llm?.configured ? 'success' : 'info',
@@ -759,6 +848,12 @@
     $('#settings-options').addEventListener('change', (e) => {
       const radio = e.target.closest('input[name="llmMode"]');
       if (radio) void previewSettings(radio.value);
+    });
+    $('#settings-env-form').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void saveSettings();
+      }
     });
     $('#settings-auto-apply').addEventListener('change', (e) => {
       syncAutoApplyToggle(e.target.checked);

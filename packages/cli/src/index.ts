@@ -87,7 +87,7 @@ const HELP = `dn — Dao Nebula Memory CLI (v${VERSION})
   ui [--port 4173] [--no-open] [--global] 启动管理页并默认打开链接（当前位置有记忆看当前项目，否则默认全局；可切换任意已登记项目）
   mcp-config [--v1] [--quiet]             打印 MCP 配置片段（默认 OpenCode V2 的 mcp.servers 形状）
   scheduler install|uninstall|status      闲时自动整合的 launchd 定时任务
-  config [set <key> <value>]              查看/设置 idleMinutes、llmMode(agent|env)、autoApply(true|false) 等配置
+  config [set <key> <value>]              查看/设置 idleMinutes、llmMode(agent|env)、autoApply(true|false) 等配置（env 模式的 Base URL/模型/API Key 在管理页设置表单填写并确认）
   status [--json]                         统计与运行状态
   redact check [text...] [--stdin]        检查文本中的敏感信息（仅显示类型与数量）
   profile [--scope all|project|global]    查看记忆画像（profile.md 派生视图）
@@ -467,7 +467,7 @@ async function cmdConsolidate(args: ParsedArgs, ws: ReturnType<typeof openWorksp
   out(
     `整合完成 ${report.at}${
       report.llmUsed
-        ? `（LLM 已启用 · ${report.llmSource === 'agent' ? '自动读取 Agent 模型' : '环境变量'}${report.llmModel ? ` · ${report.llmModel}` : ''}）`
+        ? `（LLM 已启用 · ${report.llmSource === 'agent' ? '自动读取 Agent 模型' : '手动环境变量'}${report.llmModel ? ` · ${report.llmModel}` : ''}）`
         : `（仅结构化/启发式，未配置 LLM${report.llmReason ? `：${report.llmReason}` : ''}）`
     }`,
   );
@@ -689,10 +689,10 @@ function cmdStatus(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void
   out(
     `LLM 整合: ${
       llm.configured
-        ? `已配置（${llm.mode === 'agent' ? '自动读取当前 Agent 模型' : '环境变量'}${
+        ? `已配置（${llm.mode === 'agent' ? '自动读取当前 Agent 模型' : '手动环境变量'}${
             llm.providerName ? ` · ${llm.providerName}` : ''
           }${llm.model ? ` · ${llm.model}` : ''}${llm.baseUrl ? ` · ${llm.baseUrl}` : ''}）`
-        : `未配置（${llm.mode === 'agent' ? '自动获取 Agent 模型' : '环境变量'}${llm.reason ? `：${llm.reason}` : ''}；使用结构化/启发式整理）`
+        : `未配置（${llm.mode === 'agent' ? '自动获取 Agent 模型' : '手动环境变量'}${llm.reason ? `：${llm.reason}` : ''}；使用结构化/启发式整理）`
     }`,
   );
   out(`整合自动处理: ${ws.config.autoApply ? '开启（自动应用安全提案并清理重复/失效/过期项）' : '关闭（提案需人工批准，仍清理重复/失效/过期项）'}`);

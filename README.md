@@ -695,14 +695,14 @@ OpenCode 会话事件
 ## 开发与测试
 
 ```bash
-pnpm install          # 首次如遇 esbuild build script 提示，可执行 pnpm approve-builds（tsx 需要）或忽略
+pnpm install          # pnpm-workspace.yaml 的 allowBuilds 已允许 esbuild 构建脚本（tsx 需要）
 pnpm build            # core → mcp / web → cli（按依赖拓扑）
 pnpm test             # core 单元测试（node:test + tsx）
 node --check packages/web/public/app.js
 node --check packages/web/public/nebula.js
 ```
 
-若 pnpm 提示 `esbuild` 的 build script 未批准，可执行 `pnpm approve-builds`（`tsx` 依赖它），或忽略该提示。
+`esbuild` 的构建脚本已在 `pnpm-workspace.yaml` 的 `allowBuilds` 中允许（`tsx` 依赖它）；pnpm 11 对未批准的依赖构建脚本会以 `ERR_PNPM_IGNORED_BUILDS` 失败。
 
 **测试矩阵（`packages/core/test/`）**：
 

@@ -693,14 +693,14 @@ For more module and test details, see [`docs/architecture.md`](docs/architecture
 ## Development and Testing
 
 ```bash
-pnpm install          # If esbuild's build script prompt appears on first install: pnpm approve-builds (needed by tsx) or ignore it
+pnpm install          # allowBuilds in pnpm-workspace.yaml permits esbuild's build script (needed by tsx)
 pnpm build            # core → mcp / web → cli (dependency order)
 pnpm test             # core unit tests (node:test + tsx)
 node --check packages/web/public/app.js
 node --check packages/web/public/nebula.js
 ```
 
-If pnpm reports that `esbuild`'s build script is not approved, run `pnpm approve-builds` (`tsx` depends on it), or ignore the prompt.
+`esbuild`'s build script is allowed via `allowBuilds` in `pnpm-workspace.yaml` (`tsx` depends on it); pnpm 11 fails with `ERR_PNPM_IGNORED_BUILDS` for unapproved dependency build scripts.
 
 **Test matrix (`packages/core/test/`)**:
 

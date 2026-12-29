@@ -13,7 +13,7 @@ pnpm build
 pnpm test
 ```
 
-`pnpm install` 首次出现 `Ignored build scripts: esbuild` 提示时可忽略，或运行 `pnpm approve-builds`。
+`pnpm-workspace.yaml` 的 `allowBuilds` 已允许 `esbuild` 的构建脚本（`tsx` 依赖它）；pnpm 11 对未批准的依赖构建脚本会以 `ERR_PNPM_IGNORED_BUILDS` 失败。
 
 ## 约定
 

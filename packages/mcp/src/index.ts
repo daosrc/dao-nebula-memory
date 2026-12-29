@@ -10,7 +10,7 @@ import {
   consolidate,
   findRecordInStores,
   historyRecords,
-  llmConfigFromEnv,
+  describeLlmConfig,
   openWorkspace,
   readStores,
   searchStores,
@@ -424,7 +424,7 @@ function createServer(): McpServer {
     },
     async (uri) => {
       const w = ws();
-      const llm = llmConfigFromEnv();
+      const llm = describeLlmConfig();
       return {
         contents: [
           {
@@ -439,7 +439,7 @@ function createServer(): McpServer {
                 projectInitialized: w.projectStore.exists,
                 globalInitialized: w.globalStore.exists,
                 config: w.config,
-                llm: { configured: Boolean(llm), model: llm?.model ?? null },
+                llm,
               },
               null,
               2,

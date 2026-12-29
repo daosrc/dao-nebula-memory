@@ -38,7 +38,7 @@
 | `search.ts` | `refreshIndex`：重建 FTS5 虚表（优先 `trigram`，不支持时降级 `unicode61`）+ 稀疏 fingerprint；`searchStore`/`searchStores` 混合打分与 `asOf` 过滤 |
 | `startup.ts` | `buildStartupContext`：按 token 预算（约 4 字符/token 估算）拼装 L0 规则指针、画像、最近交接、置顶/高重要度结论与工具提示 |
 | `consolidate.ts` | `buildProfile`（确定性画像）、`updateProfile`、`consolidate`、`applyProposal`、`rejectProposal`、`findProposalInStores` |
-| `llm.ts` | `llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误处理） |
+| `llm.ts` | `resolveLlm` / `resolveLlmConfig` / `describeLlmConfig`（`agent` 运行时只读读取 OpenCode 配置、会话模型与凭据；`env` 读取 `DAO_NEBULA_LLM_*`）、`llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误脱敏） |
 | `bundle.ts` | `exportBundle` / `importBundle`（导入规范化 + 再次脱敏 + findings 合并） |
 | `graph.ts` | `buildGraph`：record / tag / session 节点与 supersedes / tag / session 边，私密记录标签掩码且不参与星团 |
 | `auto.ts` | `extractExplicitMemories`（持久线索规则抽取）、`captureSession`（显式记忆去重 + 单会话摘要 supersede）、`recallMemory`/`recallFromWorkspace`（本地打分 + token 预算召回） |
@@ -64,7 +64,7 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 1. **过期**：`status=active && expires_at <= now` → `archiveRecord`（journal `archive`，`actor=consolidate`）。
 2. **收件箱**：读取 `inbox/*.{md,txt,json}`（JSON 可携带已脱敏文本与 `findings`），再脱敏并合并 findings；配置 LLM 时调用 `extractInboxWithLlm` 生成 0–5 条 `pending_review` 候选；否则存一条 `episode`（`pending_review`，带 `priorFindings` 保留审计计数）。文件移入 `inbox/processed/`。
 3. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成。
-4. **LLM 提案**：仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`；`sanitizeProposals` 严格校验类型与 id 引用、字段长度，最多 12 条（提示词要求 ≤8）。结果写入 `proposals/<id>.json`（`origin=llm`）。
+4. **LLM 提案**：LLM 来源由 `config.json` 的 `llmMode` 决定（默认 `agent`：运行时只读读取当前 OpenCode 会话模型、provider 的 `baseURL` 与本地凭据库，密钥只在进程内存中；`env` 读取 `DAO_NEBULA_LLM_*`；`--no-llm` 强制跳过）；仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`；`sanitizeProposals` 严格校验类型与 id 引用、字段长度，最多 12 条（提示词要求 ≤8）。结果写入 `proposals/<id>.json`（`origin=llm`）。
 5. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`。
 
 `applyProposal`：
@@ -111,7 +111,7 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
   - 聚焦与过滤：选中记录沿 supersede 边双向 BFS 找完整演变链，再找相邻标签/会话星团及其关联记录，压暗其余节点（背景 0.56）并只高亮聚焦子图（最多 11 个关联标签）；选中星团显示直接成员；搜索按标题/标签/类型匹配并压暗非匹配；时间回放把 0–100 映射到最早 `created_at` 至 now，过滤未来 `created_at/valid_from`、已过 `valid_to` 及 pending/archived。
   - 交互与性能：`requestAnimationFrame` 循环；`setActive(false)` 在切到其他 tab 时停止场景计算；ResizeObserver 处理画布尺寸与 DPR；拖拽旋转、滚轮缩放（0.55–3.6）、双击/`R` 复位、点击空白/`Esc` 取消聚焦、`F` 切换过滤面板、随机聚焦、切换记忆库重新 `setData` 并保留仍可见的选中节点。
 - 详情面板在 `GET /api/records/:id` 后渲染完整元数据、去敏统计、正文、标签、历史链与操作按钮；操作后 `refreshAll()` 重新拉取所有视图数据。
-- 写操作：记录动作统一 `POST /api/records/:id/action`（approve/reject 仅允许 `pending_review`）；提案动作 `POST /api/proposals/:id/action`；`POST /api/consolidate` 运行整合并刷新 workspace（LLM 是否启用由服务端环境决定；`globalOnly` 模式不使用 LLM）。
+- 写操作：记录动作统一 `POST /api/records/:id/action`（approve/reject 仅允许 `pending_review`）；提案动作 `POST /api/proposals/:id/action`；`POST /api/consolidate` 运行整合并刷新 workspace（`globalOnly` 模式不使用 LLM）；`GET/POST /api/settings` 读取/预览/保存 `llmMode`（GET 支持 `?llmMode=` 预览，响应只含不含密钥的 `LlmStatus`）。
 
 ## 10. 调度（scheduler.ts）
 
@@ -130,10 +130,10 @@ OpenCode 会话事件
        ├─ 去重按已脱敏的 kind+标题 与正文规范化；新记录 kind 推断、tags=['auto']、confidence=0.68
        ├─ 会话摘要：source.ref=<sessionId>#digest；同会话已有 active 摘要则 supersedeRecord，否则 addRecord
        └─ 有变化时 updateProfile + refreshIndex
-  捕获有变化且超过冷却（默认 5 分钟）──► dn consolidate --no-llm --quiet --scope project
+  捕获有变化且超过冷却（默认 5 分钟）──► dn consolidate --quiet --scope project（LLM 遵循 llmMode，默认 agent）
 ```
 
-- 插件不调用 LLM、不启动 UI/HTTP 服务；管理页只在 `dn ui` 时启动。
+- 插件捕获/召回不调用 LLM、不发起网络请求、不启动 UI/HTTP 服务；自动整理通过本地 `dn consolidate` 按 `llmMode` 决定是否调用 LLM；管理页只在 `dn ui` 时启动。
 - 插件源码位于 `packages/cli/plugins/opencode/dao-nebula-memory/index.ts`；`dn plugin install` 软链到 `~/.config/opencode/plugins/dao-nebula-memory`、把 `./plugins/dao-nebula-memory` 追加到 `~/.config/opencode/opencode.json` 的 `plugins`，并把本机 node/CLI 入口写入 `~/.dao-nebula/opencode-plugin.json`。
 - `recallMemory`：prompt 切成英文词（去停用词）+ 中文 2/3-gram（去通用停用词），匹配 active 且非 private 记录：标题 +3、标签 +1.5、正文命中 +1（第二次 +0.5），长英文词/中文三字词略加权；阈值 3.0（带"之前/上次/记得/recall"等回忆线索时 2.5）；再乘重要度/置顶/时近系数排序，截断到 token 预算（默认 240，最小 60）。无命中返回空字符串，不产生注入。
 

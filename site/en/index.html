@@ -108,7 +108,7 @@
           <div class="metric">
             <strong>0</strong>
             <span class="metric-label">Required external services</span>
-            <p>Optionally connect any OpenAI-compatible LLM via environment variables; everything else runs locally.</p>
+            <p>Optionally connect any OpenAI-compatible LLM: default <code>llmMode=agent</code> reuses the current OpenCode model and credentials read-only at runtime, or switch to <code>env</code> environment variables; everything else runs locally.</p>
           </div>
           <div class="metric">
             <strong data-stat="records">1,320</strong>
@@ -141,7 +141,7 @@
               <div class="value-top"><span class="value-num">01</span><span class="value-icon">◌</span></div>
               <h3>Sessions end. Conventions should not.</h3>
               <p>When a session goes idle, compacts, or is deleted, ordinary context leaves no durable record of conventions. The plugin extracts only sentences with explicit persistence cues from user messages and stores them as searchable records.</p>
-              <div class="value-foot"><span>Local rule extraction</span><span>No LLM calls</span></div>
+              <div class="value-foot"><span>Local rule extraction</span><span>No LLM for capture</span></div>
             </article>
             <article class="value-card glass">
               <div class="value-top"><span class="value-num">02</span><span class="value-icon">⇄</span></div>
@@ -239,7 +239,7 @@
               <div class="step-head"><span class="step-num">04</span><span class="step-icon amber">✦</span></div>
               <h3>Consolidate</h3>
               <p>Expiry archiving, inbox summaries, heuristic dedupe, optional LLM proposals, and profile refresh all run in <code>consolidate</code>. Proposals wait for review; facts change only after approval.</p>
-              <code class="step-code">dn consolidate --no-llm</code>
+              <code class="step-code">dn consolidate</code>
             </li>
           </ol>
         </div>
@@ -251,11 +251,11 @@
           <div class="auto-copy">
             <span class="kicker">04 · OPENCODE AUTO-MEMORY</span>
             <h2>Low-cost automatic memory:<br />rules first, injected on demand.</h2>
-            <p class="section-lead">The plugin uses OpenCode V2 event subscriptions plus <code>prompt</code> and <code>context</code> hooks. It makes no LLM calls, no network requests, and starts no web service—it only sends a few recent messages to the local CLI.</p>
+            <p class="section-lead">The plugin uses OpenCode V2 event subscriptions plus <code>prompt</code> and <code>context</code> hooks. Capture and recall run locally with no network requests and no web service—only a few recent messages are sent to the local CLI. Auto-consolidation follows <code>llmMode</code> to decide whether to call an LLM (default: reuse the current Agent model at runtime without writing credentials).</p>
             <ul class="check-list">
               <li><strong>Auto-capture</strong>: recognizes only sentences with explicit persistence cues (remember / from now on / we decided / 记住 / 以后都…), skipping questions, <code>/</code> commands, code blocks, and ordinary task instructions.</li>
               <li><strong>Auto-recall</strong>: scores each prompt locally; injects nothing when there is no hit; excludes IDs already injected in this session; handles mixed Chinese/English prompts.</li>
-              <li><strong>Auto-consolidation</strong>: after captures change and a 5-minute cooldown passes, runs <code>dn consolidate --no-llm --quiet --scope project</code>.</li>
+              <li><strong>Auto-consolidation</strong>: after captures change and a 5-minute cooldown passes, runs <code>dn consolidate --quiet --scope project</code> and produces reviewable proposals according to <code>llmMode</code>.</li>
               <li><strong>Session digest</strong>: keeps one rolling <code>episode</code> per session and updates it via <code>supersede</code> when content changes, so session records never pile up.</li>
             </ul>
             <div class="env-chips" aria-label="Plugin environment variables">
@@ -291,13 +291,13 @@
               </div>
               <div class="event-row">
                 <span class="event-tag amber">cooldown</span>
-                <div><strong>Consolidate after cooldown</strong><code>dn consolidate --no-llm --quiet</code></div>
+                <div><strong>Consolidate after cooldown</strong><code>dn consolidate --quiet</code></div>
                 <span class="event-result">Proposals only</span>
               </div>
             </div>
             <div class="auto-panel-foot">
-              <div><strong>0</strong><span>LLM calls</span></div>
-              <div><strong>0</strong><span>Network requests</span></div>
+              <div><strong>Local</strong><span>Capture / recall</span></div>
+              <div><strong>On demand</strong><span>Consolidation LLM</span></div>
               <div><strong>0</strong><span>Resident services</span></div>
             </div>
           </aside>
@@ -490,8 +490,8 @@ dn recall "what did we use for auth?" --json</code></pre>
               </article>
               <article class="security-card glass">
                 <div class="security-icon amber">⌂</div>
-                <h3>Localhost UI &amp; env-only keys</h3>
-                <p>The dashboard listens on <code>127.0.0.1</code> only and has no auth; the LLM API key is read solely from <code>DAO_NEBULA_LLM_API_KEY</code> and is never printed or written to config, repositories, or logs.</p>
+                <h3>Localhost UI &amp; non-persisted credentials</h3>
+                <p>The dashboard listens on <code>127.0.0.1</code> only and has no auth; LLM credentials are read into process memory only at call time (default <code>llmMode=agent</code> reuses the current Agent read-only, or <code>env</code> environment variables), and are never printed or written to config, repositories, or logs.</p>
               </article>
             </div>
             <div class="security-callout">

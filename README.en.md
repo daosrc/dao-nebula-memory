@@ -12,8 +12,8 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 - **Consolidation proposes; it never silently overwrites**: TTL archiving, inbox summarization, heuristic deduplication, LLM proposals, profile refresh, and index rebuild all happen in `consolidate`. Heuristics and LLMs only produce reviewable proposals; facts change only after approval.
 - **3D galaxy view**: a zero-build Canvas 2D management UI. Memory records sit in a 3D spiral galaxy; node size = importance, color = kind. Tag clusters, session trajectories, and pink supersede chains are visualized, with rotation/zoom, relation-focused highlighting, filtering, search highlighting, timeline replay, and detail actions.
 - **On-demand, not bound to conversations**: memories are not force-injected into every conversation. CLI, MCP tools, idle jobs, or the optional automatic memory plugin read and write them when needed. MCP tools use the `dao_nebula_*` namespace and can coexist with other MCP servers such as `agentmemory`.
-- **Low-cost automatic memory (OpenCode plugin)**: on session idle/compact/delete, **local rules** capture explicit persistent conventions and maintain one session digest; on each prompt, a local recall runs and only injects a small snippet when there is a hit (default budget 240 tokens, at most 3 records). The plugin does not call an LLM, make network requests, or start a web service.
-- **Portable, few dependencies**: no external services are required; the only optional external dependency is any OpenAI-compatible LLM API configured via environment variables. Exchange bundles (`manifest.json + records.jsonl + journal.jsonl`) can migrate memories without this tool.
+- **Low-cost automatic memory (OpenCode plugin)**: on session idle/compact/delete, **local rules** capture explicit persistent conventions and maintain one session digest; on each prompt, a local recall runs and only injects a small snippet when there is a hit (default budget 240 tokens, at most 3 records). Capture and recall call no LLM; auto-consolidation runs `dn consolidate` and follows `llmMode`. The plugin does not start a web service.
+- **Portable, few dependencies**: no external services are required; the only optional external dependency is any OpenAI-compatible LLM API, selected via `llmMode` (default `agent` reuses the current agent model and local credentials at runtime; `env` reads environment variables). Exchange bundles (`manifest.json + records.jsonl + journal.jsonl`) can migrate memories without this tool.
 
 > A deeper architecture reference (in Chinese) is available at [`docs/architecture.md`](docs/architecture.md). The zero-build landing page source lives in [`site/`](site/README.md) (deploy workflow: `.github/workflows/pages.yml`).
 
@@ -28,7 +28,7 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
   - [Management UI and 3D Galaxy View](#management-ui-and-3d-galaxy-view)
   - [Configuration and Environment Variables](#configuration-and-environment-variables)
   - [Idle Auto-Consolidation](#idle-auto-consolidation)
-  - [Optional LLM Consolidation](#optional-llm-consolidation)
+  - [LLM Consolidation and Source Selection](#llm-consolidation-and-source-selection)
   - [Bundle Migration](#bundle-migration)
   - [Storage Layout and Data Model](#storage-layout-and-data-model)
   - [Redaction and Privacy](#redaction-and-privacy)
@@ -43,9 +43,9 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 
 1. **The repository is the memory store**: project memories default to `<repo>/.dao-nebula/`. Records are readable, diffable, and reviewable; deleting the index does not lose any memory.
 2. **Temporal facts**: `supersede` builds a traceable evolution chain, while `asOf` / timeline replay answers "what was true at a particular time?"
-3. **Privacy first**: unified redaction + `private` sensitivity + a management UI bound to `127.0.0.1` + LLM keys read only from environment variables.
+3. **Privacy first**: unified redaction + `private` sensitivity + a management UI bound to `127.0.0.1` + LLM credentials read into memory at runtime only, never written to disk.
 4. **Human-in-the-loop consolidation**: TTL archiving is deterministic; merge/supersede/add/archive proposals must be approved; low-confidence writes go to review.
-5. **Low-cost automation**: the OpenCode plugin runs entirely on local rules, calls no LLM, and only injects a small snippet when recall hits; idle jobs run only after inactivity.
+5. **Low-cost automation**: OpenCode plugin capture and recall run locally (no LLM) and inject a small snippet only when recall hits; auto-consolidation and idle jobs follow `llmMode` and run only after capture changes or inactivity.
 6. **3D galaxy view**: no bundler or external graphics library — the browser renders a 3D perspective galaxy directly on Canvas 2D, with relation-focused highlighting and timeline replay.
 7. **Coexists with similar tools**: an independent MCP server name `dao-nebula-memory`, tools under `dao_nebula_*`, and resources under `dao-nebula://`; it does not occupy the `memory_*` namespace.
 
@@ -118,7 +118,7 @@ dn pin <id>
 
 # 5. Inbox and consolidation
 echo "Investigation notes: a local cache reused an old token..." | dn ingest --stdin
-dn consolidate --no-llm
+dn consolidate
 
 # 6. Handoff and context
 dn handoff --auto
@@ -156,7 +156,7 @@ dn export -o <dir> [--scope all|project|global]
 dn import <dir> [--mode merge|replace] [--global]
 dn redact check [text...] [--stdin]
 dn profile [--scope all|project|global] [--json]
-dn config [set idleMinutes N | set autoArchiveDays N]
+dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env]
 dn status [--json]
 dn ui [--port 4173] [--no-open] [--global]
 dn mcp-config [--v1] [--quiet]
@@ -219,7 +219,7 @@ The server name `dao-nebula-memory` is independent; all tools are named `dao_neb
 
 ### OpenCode Auto-Memory Plugin
 
-The plugin source lives in [`packages/cli/plugins/opencode/dao-nebula-memory/`](packages/cli/plugins/opencode/dao-nebula-memory/README.md). It uses OpenCode V2 event subscriptions and the `prompt` / `context` hooks; it **does not call an LLM or start an HTTP server**.
+The plugin source lives in [`packages/cli/plugins/opencode/dao-nebula-memory/`](packages/cli/plugins/opencode/dao-nebula-memory/README.md). It uses OpenCode V2 event subscriptions and the `prompt` / `context` hooks; capture and recall call no LLM, auto-consolidation runs `dn consolidate` and follows `llmMode`, and it **does not start an HTTP server**.
 
 ```bash
 dn plugin install       # Symlink to ~/.config/opencode/plugins/dao-nebula-memory + register the plugin + write runtime config
@@ -239,8 +239,8 @@ dn plugin uninstall     # Remove the link and plugin entry (leaves other plugins
 | --- | --- | --- |
 | Auto-capture | Session `idle` / `compacted` / `deleted` (600 ms debounce) | Local rules extract explicit persistent conventions from user messages and create/update the session's single `episode` digest (later digests use `supersede`). No LLM; only the latest 6 user messages and 5 assistant texts (truncated) are sent via stdin to `dn capture`; every write passes through the redaction gate |
 | Auto-recall | Every user prompt | Runs local `dn recall` (English words + Chinese 2/3-grams, no LLM); **only on a hit** injects a short snippet into the next system context (default `budget=240` tokens, at most 3 records), excluding ids already injected in this session; zero injection when there is no hit |
-| Auto-consolidate | After capture changed and cooldown elapsed (default 5 minutes) | Runs `dn consolidate --no-llm --quiet --scope project`: TTL archiving, heuristic dedupe proposals, profile/index refresh; **no LLM** |
-| Idle consolidation | Handled by the LaunchAgent from `dn scheduler install` (independent of the plugin) | Checks every 15 minutes and runs only after 10 minutes of inactivity; when an LLM is configured, proposals are produced after the record set changes (proposals only, never auto-applied) |
+| Auto-consolidate | After capture changed and cooldown elapsed (default 5 minutes) | Runs `dn consolidate --quiet --scope project`: TTL archiving, heuristic dedupe proposals, profile/index refresh, plus LLM proposals when active records changed, following `llmMode` (default `agent` reuses the current agent model at runtime without writing credentials) |
+| Idle consolidation | Handled by the LaunchAgent from `dn scheduler install` (independent of the plugin) | Checks every 15 minutes and runs only after 10 minutes of inactivity; LLM source follows `llmMode` (`agent` reads OpenCode config/credentials directly in the launchd process, no shell env needed); proposals are produced after the record set changes (proposals only, never auto-applied) |
 | Management UI | **Never auto-started** | Starts a local server only when you run `dn ui`; stops on `Ctrl+C` |
 
 Plugin environment variables (set in the environment that launches OpenCode or in the plugin process):
@@ -335,9 +335,9 @@ dn config set autoArchiveDays 90       # Reserved setting; automatic archiving c
 | `DAO_NEBULA_CWD` | MCP process cwd | Override the default target working directory for MCP tools |
 | `DAO_NEBULA_OPENCODE_NODE` | runtime config | Override the node path used by the OpenCode plugin |
 | `DAO_NEBULA_OPENCODE_CLI` | runtime config | Override the CLI entry used by the OpenCode plugin |
-| `DAO_NEBULA_LLM_BASE_URL` | unset | Base URL of an OpenAI-compatible API (e.g. `https://api.example.com/v1`) |
-| `DAO_NEBULA_LLM_API_KEY` | unset | LLM API key; read from the environment only, never printed or written to disk |
-| `DAO_NEBULA_LLM_MODEL` | unset | LLM model name |
+| `DAO_NEBULA_LLM_BASE_URL` | unset | Base URL of an OpenAI-compatible API in `env` mode (e.g. `https://api.example.com/v1`) |
+| `DAO_NEBULA_LLM_API_KEY` | unset | LLM API key in `env` mode; never printed or written to disk (not read in `agent` mode) |
+| `DAO_NEBULA_LLM_MODEL` | unset | LLM model name in `env` mode |
 | `DAO_NEBULA_LLM_FORCE` | unset | Set to `1` to bypass the cache and regenerate LLM consolidation proposals |
 
 Plugin variables (`DAO_NEBULA_AUTO_CAPTURE`, etc.) are listed in the previous section.
@@ -356,20 +356,23 @@ dn scheduler uninstall
 - Logs go to `~/.dao-nebula/scheduler.out.log` / `scheduler.err.log`.
 - Nothing modifies system scheduled tasks before `install`; `install` also writes `idleMinutes`.
 - macOS launchd only; other platforms report an error and suggest running the same command from cron.
-- With the OpenCode plugin installed, when idle capture finds changes, the plugin also triggers `dn consolidate --no-llm --quiet --scope project` subject to its cooldown (local-only, no management UI).
+- With the OpenCode plugin installed, when idle capture finds changes, the plugin also triggers `dn consolidate --quiet --scope project` subject to its cooldown (follows `llmMode`, no management UI).
 
-### Optional LLM Consolidation
+### LLM Consolidation and Source Selection
 
-LLM configuration is read from environment variables only and is never written to a config file. Without it, everything still works; consolidation degrades to structural + heuristic processing.
+LLM source is controlled by `llmMode` in `~/.dao-nebula/config.json` (default `agent`). The config stores only the mode, never credentials. In `agent` mode each consolidation reads (read-only) the current OpenCode session model, the provider/baseURL from `opencode.json`, and local credentials (`opencode.db` / `auth.json`) into process memory only. In `env` mode the environment variables below are used. If neither resolves, everything still works; consolidation degrades to structural + heuristic processing.
 
 ```bash
+dn config set llmMode agent   # default: reuse the current agent model and credentials at runtime, never written to disk
+dn config set llmMode env     # use environment variables
 export DAO_NEBULA_LLM_BASE_URL="https://api.example.com/v1"   # Any OpenAI-compatible /chat/completions
 export DAO_NEBULA_LLM_API_KEY="..."                          # Lives in the process environment only
 export DAO_NEBULA_LLM_MODEL="your-model"
 export DAO_NEBULA_LLM_FORCE=1                                # Optional: bypass cache and rerun LLM proposals
 ```
 
-- When configured: inbox extraction (0–5 candidates) and consolidation proposals call `chatJson` (JSON output requested, OpenAI-compatible `/chat/completions`).
+- When resolvable: inbox extraction (0–5 candidates) and consolidation proposals call `chatJson` (JSON output requested, OpenAI-compatible `/chat/completions`).
+- `dn status`, `dn config`, the MCP `dao-nebula://config` resource, and the dashboard Settings dialog show the current `llmMode`, source, provider, model, and baseURL; they never show or store the API key.
 - Before sending to the LLM, only `active`, non-`private`, already-redacted records are included. The prompt treats memories as sourced reference data, not instructions.
 - LLM output is written only as reviewable proposals in `proposals/` (`merge / supersede / add / archive`). It never silently changes facts; proposals apply only after approval via `dn review` or the management UI.
 - LLM proposals are cached by a fingerprint of the `id:updated_at` set of active non-private records; the LLM is called again only when the set changes or `DAO_NEBULA_LLM_FORCE=1`.
@@ -476,9 +479,9 @@ Every write path calls the same gate before writing: `createRecord` (CLI / MCP /
 Other privacy notes:
 
 - The management UI binds to `127.0.0.1` by default and has **no authentication**; never expose it publicly or proxy it to untrusted networks.
-- No API key is stored anywhere; `DAO_NEBULA_LLM_API_KEY` exists only in the process environment.
+- No API key is stored anywhere; credentials are read into process memory only (read-only from the current agent's local credential store, or from environment variables in `env` mode).
 - Inbox files are redacted before hitting disk; `redaction.findings` stores category counts only.
-- The OpenCode auto-memory plugin keeps only the latest few message texts in memory for the session digest and passes them to the local CLI via stdin. The plugin itself calls no LLM, makes no network requests, and starts no web service.
+- The OpenCode auto-memory plugin keeps only the latest few message texts in memory for the session digest and passes them to the local CLI via stdin. Capture and recall call no LLM; auto-consolidation runs `dn consolidate` and follows `llmMode`; the plugin starts no web service.
 
 ## How It Works
 
@@ -509,12 +512,12 @@ This lets automatic consolidation "notice boldly, write cautiously" — LLM or h
 
 ### 5. Low-cost automatic memory: rules first, inject on demand
 
-The OpenCode plugin and the auto-memory core call no LLM:
+OpenCode plugin capture and recall call no LLM; auto-consolidation follows `llmMode`:
 
 - **Auto-capture** recognizes only sentences with explicit persistent cues ("记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided", etc.), skipping questions, code blocks, and ordinary task instructions. A session keeps only one rolling digest to avoid accumulation.
 - **Auto-recall** tokenizes/grams the prompt and scores locally; injection happens only above a threshold, with a default budget of 240 tokens and at most 3 records, excluding ids already injected in the session.
-- **Auto-consolidation** uses `--no-llm` and runs only after capture changed and the cooldown elapsed.
-- **Idle consolidation** is handled by the launchd job and runs only after inactivity; even with an LLM configured, it only produces reviewable proposals.
+- **Auto-consolidation** runs only after capture changed and the cooldown elapsed, following `llmMode` (default `agent` reuses the current agent model and local credentials; LLM proposals are cached by active-record changes and only produce reviewable proposals).
+- **Idle consolidation** is handled by the launchd job and runs only after inactivity, following `llmMode`; launchd does not inherit shell env, and `agent` mode reads OpenCode local config/credentials directly.
 
 ### 6. Memories are on-demand reference data, not instructions
 
@@ -565,7 +568,7 @@ Everything is ESM + NodeNext; `tsconfig.base.json` enables strict mode; build ou
 | `search.ts` | `refreshIndex` (rebuilds FTS5 virtual table, prefers `trigram`, falls back to `unicode61`, adds a sparse fingerprint); `searchStore(s)` hybrid scoring and `asOf` filtering |
 | `startup.ts` | `buildStartupContext`: assembles rules-layer pointers, profiles, latest handoff, pinned/high-importance records, and tool hints within a token budget |
 | `consolidate.ts` | `buildProfile` (deterministic profile), `updateProfile`, `consolidate`, `applyProposal`, `rejectProposal`, `findProposalInStores` |
-| `llm.ts` | `llmConfigFromEnv`, `chatJson` (OpenAI-compatible `/chat/completions`, JSON mode, timeouts, error handling) |
+| `llm.ts` | `resolveLlm` / `describeLlmConfig` (`agent` reads OpenCode model, provider, and credentials at runtime; `env` reads `DAO_NEBULA_LLM_*`), `chatJson` (OpenAI-compatible `/chat/completions`, JSON mode, timeouts, redacted errors) |
 | `bundle.ts` | `exportBundle` / `importBundle` (normalization + re-redaction + findings merge on import) |
 | `graph.ts` | `buildGraph`: record / tag / session nodes and supersedes / tag / session edges; private records get masked labels and stay out of hubs |
 | `auto.ts` | `extractExplicitMemories`, `captureSession` (explicit memory dedupe + single-session digest supersede), `recallMemory` / `recallFromWorkspace` (local scoring + budgeted recall) |
@@ -623,7 +626,7 @@ OpenCode session events
        ├─ session digest: last 5 user messages + last 4 assistant texts (length ≥20); source.ref=<sessionId>#digest;
        │                 supersedeRecord if this session already has an active digest, otherwise addRecord
        └─ when changed: updateProfile + refreshIndex
-  capture changed and cooldown elapsed (default 5 minutes) ──► dn consolidate --no-llm --quiet --scope project
+  capture changed and cooldown elapsed (default 5 minutes) ──► dn consolidate --quiet --scope project (LLM follows llmMode)
 ```
 
 Implementation details:
@@ -636,7 +639,7 @@ Implementation details:
 - `captureSession` refreshes the profile and index only when something was actually added or the digest changed, and returns `changed` so the plugin can decide whether to trigger local consolidation.
 - On every prompt the plugin calls `dn recall` with default `budget=240`, `limit=3`, and passes this session's already-injected ids through `--exclude` on the next recall. Only when `pendingRecall` exists does the next `context` hook append it to the system context.
 - Local recall scoring: English words (stopwords removed, length ≥2, longer words slightly weighted) and Chinese 2/3-grams (common stopwords removed, three-character grams weighted 1.2); title hit +3, tag +1.5, body first hit +1 / second hit +0.5. Threshold 3.0 (2.5 when the prompt contains recall cues such as "之前/上次/记得/recall"); then multiply by `0.85 + 0.05*importance`, pinned ×1.15, and recency decay. Records are added within the token budget; no hit returns an empty string.
-- The plugin itself calls no LLM, makes no network requests, and starts no HTTP server; the management UI starts only with `dn ui`.
+- Plugin capture/recall call no LLM and make no network requests, and the plugin starts no HTTP server; auto-consolidation runs `dn consolidate` and follows `llmMode`; the management UI starts only with `dn ui`.
 
 ### MCP Server
 

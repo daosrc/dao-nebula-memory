@@ -28,6 +28,7 @@
           <select id="scope-select" title="选择要浏览的记忆库（当前项目 / 其他已登记项目 / 全局库）">
             <option value="all">全部记忆库</option>
           </select>
+          <button id="btn-settings" class="btn" title="LLM 整合配置与状态">⚙ 设置</button>
           <button id="btn-consolidate" class="btn primary" title="运行去重、收件箱总结、LLM 提案、画像与索引重建">✦ 整合</button>
         </div>
       </header>
@@ -163,6 +164,47 @@
         </section>
       </main>
     </div>
+
+    <!-- 设置弹窗 -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <h2 id="settings-title">LLM 整合设置</h2>
+            <p class="muted small">选择整合时的 LLM 来源。凭据只在使用时从当前来源读取，不会写入 Dao Nebula 配置或记忆库。</p>
+          </div>
+          <button id="settings-close" class="modal-close" aria-label="关闭">✕</button>
+        </div>
+
+        <div id="settings-options" class="settings-options" role="radiogroup" aria-label="LLM 获取方式">
+          <label class="settings-option" data-mode="agent">
+            <input type="radio" name="llmMode" value="agent" />
+            <div>
+              <div class="settings-option-title">自动读取当前 Agent 模型 <span class="settings-rec">默认</span></div>
+              <div class="muted small">运行时读取 OpenCode 最近会话/默认模型、provider baseURL 与本地凭据，按需使用、不落盘。</div>
+            </div>
+          </label>
+          <label class="settings-option" data-mode="env">
+            <input type="radio" name="llmMode" value="env" />
+            <div>
+              <div class="settings-option-title">环境变量（手动配置）</div>
+              <div class="muted small">读取 <code>DAO_NEBULA_LLM_BASE_URL</code>、<code>DAO_NEBULA_LLM_API_KEY</code>、<code>DAO_NEBULA_LLM_MODEL</code>。</div>
+            </div>
+          </label>
+        </div>
+
+        <div id="settings-preview" class="settings-preview"></div>
+
+        <div class="modal-foot">
+          <span class="muted small">配置只保存模式选择到 <code>~/.dao-nebula/config.json</code>，不保存 API Key。</span>
+          <div class="modal-actions">
+            <button id="settings-cancel" class="btn">取消</button>
+            <button id="settings-save" class="btn primary">保存设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="toast" class="toast hidden"></div>
     <script src="/nebula.js"></script>
     <script src="/app.js"></script>

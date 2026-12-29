@@ -108,7 +108,7 @@
           <div class="metric">
             <strong>0</strong>
             <span class="metric-label">必需外部服务</span>
-            <p>仅可选接入任意 OpenAI 兼容 LLM，通过环境变量启用；其余能力全部本地运行。</p>
+            <p>仅可选接入任意 OpenAI 兼容 LLM：默认 <code>llmMode=agent</code> 运行时只读复用当前 OpenCode 模型与凭据，或切换 <code>env</code> 环境变量；其余能力全部本地运行。</p>
           </div>
           <div class="metric">
             <strong data-stat="records">1,320</strong>
@@ -141,7 +141,7 @@
               <div class="value-top"><span class="value-num">01</span><span class="value-icon">◌</span></div>
               <h3>会话会结束，约定不该消失</h3>
               <p>会话空闲、压缩或删除后，普通上下文不会留下长期约定。插件只从用户消息中抽取带显式持久线索的句子，沉淀为可检索记录。</p>
-              <div class="value-foot"><span>本地规则抽取</span><span>不调用 LLM</span></div>
+              <div class="value-foot"><span>本地规则抽取</span><span>捕获不调用 LLM</span></div>
             </article>
             <article class="value-card glass">
               <div class="value-top"><span class="value-num">02</span><span class="value-icon">⇄</span></div>
@@ -239,7 +239,7 @@
               <div class="step-head"><span class="step-num">04</span><span class="step-icon amber">✦</span></div>
               <h3>整理</h3>
               <p>过期归档、收件箱总结、启发式去重、可选 LLM 提案与画像刷新都在 <code>consolidate</code>。提案进入待审核，批准后才改变事实。</p>
-              <code class="step-code">dn consolidate --no-llm</code>
+              <code class="step-code">dn consolidate</code>
             </li>
           </ol>
         </div>
@@ -251,11 +251,11 @@
           <div class="auto-copy">
             <span class="kicker">04 · OPENCODE AUTO-MEMORY</span>
             <h2>低消耗的自动记忆：<br />规则优先，按需注入。</h2>
-            <p class="section-lead">插件通过 OpenCode V2 的事件订阅与 <code>prompt</code> / <code>context</code> hooks 工作。它不调用 LLM、不发网络请求、不启动 Web 服务，只把少量最近消息交给本地 CLI。</p>
+            <p class="section-lead">插件通过 OpenCode V2 的事件订阅与 <code>prompt</code> / <code>context</code> hooks 工作。捕获与召回全在本地完成、不发网络请求、不启动 Web 服务，只把少量最近消息交给本地 CLI；自动整理按 <code>llmMode</code> 决定是否调用 LLM（默认复用当前 Agent 模型，凭据不落盘）。</p>
             <ul class="check-list">
               <li><strong>自动捕获</strong>：只识别带显式持久线索的句子（记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided…），跳过问句、<code>/</code> 命令、代码块与普通任务指令。</li>
               <li><strong>自动召回</strong>：每次 prompt 本地打分；无命中时零注入；排除本会话已注入过的 id；兼容中英文混合 prompt。</li>
-              <li><strong>自动整理</strong>：捕获发生变化且冷却 5 分钟后，才运行 <code>dn consolidate --no-llm --quiet --scope project</code>。</li>
+              <li><strong>自动整理</strong>：捕获发生变化且冷却 5 分钟后，才运行 <code>dn consolidate --quiet --scope project</code>，并按 <code>llmMode</code> 生成待审提案。</li>
               <li><strong>会话摘要</strong>：每个会话固定维护一条滚动 <code>episode</code>，内容变化时通过 <code>supersede</code> 更新，避免会话记录无限堆积。</li>
             </ul>
             <div class="env-chips" aria-label="插件环境变量">
@@ -291,13 +291,13 @@
               </div>
               <div class="event-row">
                 <span class="event-tag amber">cooldown</span>
-                <div><strong>冷却后整理</strong><code>dn consolidate --no-llm --quiet</code></div>
+                <div><strong>冷却后整理</strong><code>dn consolidate --quiet</code></div>
                 <span class="event-result">仅生成提案</span>
               </div>
             </div>
             <div class="auto-panel-foot">
-              <div><strong>0</strong><span>LLM 调用</span></div>
-              <div><strong>0</strong><span>网络请求</span></div>
+              <div><strong>本地</strong><span>捕获 / 召回</span></div>
+              <div><strong>按需</strong><span>整理 LLM</span></div>
               <div><strong>0</strong><span>常驻服务</span></div>
             </div>
           </aside>
@@ -490,8 +490,8 @@ dn recall "之前登录态用什么方案" --json</code></pre>
               </article>
               <article class="security-card glass">
                 <div class="security-icon amber">⌂</div>
-                <h3>本机 UI 与仅环境变量的密钥</h3>
-                <p>管理页只监听 <code>127.0.0.1</code> 且没有鉴权；LLM API key 只从 <code>DAO_NEBULA_LLM_API_KEY</code> 读取，绝不打印或写入配置、仓库与日志。</p>
+                <h3>本机 UI 与不落盘的密钥</h3>
+                <p>管理页只监听 <code>127.0.0.1</code> 且没有鉴权；LLM 凭据仅在调用时读取到进程内存（默认 <code>llmMode=agent</code> 只读复用当前 Agent，或 <code>env</code> 模式的环境变量），绝不打印或写入配置、仓库与日志。</p>
               </article>
             </div>
             <div class="security-callout">

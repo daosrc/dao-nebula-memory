@@ -504,6 +504,106 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Settings modal (LLM source)
+  // ---------------------------------------------------------------------------
+  function selectedSettingsMode() {
+    const input = document.querySelector('input[name="llmMode"]:checked');
+    return input ? input.value : 'agent';
+  }
+
+  function renderSettingsPreview(llm, previewing) {
+    const box = $('#settings-preview');
+    if (!llm) {
+      box.innerHTML = `<div class="muted small">正在读取配置状态…</div>`;
+      return;
+    }
+    const modeLabel = llm.mode === 'env' ? '环境变量' : '自动读取当前 Agent 模型';
+    const sourceLabel = llm.source === 'agent' ? '当前 Agent（OpenCode）' : llm.source === 'env' ? '环境变量' : '无';
+    const rows = [
+      ['模式', modeLabel],
+      ['来源', sourceLabel],
+      ...(llm.providerName || llm.providerID
+        ? [['Provider', llm.providerName ? `${llm.providerName} (${llm.providerID})` : llm.providerID]]
+        : []),
+      ...(llm.model ? [['模型', llm.model]] : []),
+      ...(llm.baseUrl ? [['Base URL', llm.baseUrl]] : []),
+    ];
+    const statusTone = llm.configured ? 'ok' : 'warn';
+    const statusText = llm.configured ? '✓ 已配置，整合时将使用 LLM 生成提案' : '⚠ 未就绪，整合时回退到结构化/启发式规则';
+    box.innerHTML = `
+      <div class="settings-preview-head">
+        <span class="status-dot ${statusTone}"></span>
+        <span>${esc(statusText)}</span>
+        ${previewing ? '<span class="muted small" style="font-weight:400">（预览，尚未保存）</span>' : ''}
+      </div>
+      <dl class="settings-preview-grid">
+        ${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}
+      </dl>
+      ${llm.reason ? `<div class="settings-preview-reason">${esc(llm.reason)}</div>` : ''}
+      <div class="muted small" style="margin-top:8px">API Key 仅在调用时从当前来源临时读取，不会显示在此页面，也不会保存到配置文件。</div>`;
+  }
+
+  function syncSettingsSelection(mode) {
+    $$('#settings-options .settings-option').forEach((el) => {
+      const active = el.dataset.mode === mode;
+      el.classList.toggle('selected', active);
+      const radio = el.querySelector('input[type="radio"]');
+      if (radio) radio.checked = active;
+    });
+  }
+
+  async function previewSettings(mode) {
+    syncSettingsSelection(mode);
+    renderSettingsPreview(null, true);
+    try {
+      const data = await api(`/api/settings?llmMode=${encodeURIComponent(mode)}`);
+      if (selectedSettingsMode() === mode) renderSettingsPreview(data.llm, Boolean(data.previewing));
+    } catch (err) {
+      $('#settings-preview').innerHTML = `<div class="settings-preview-reason">读取失败：${esc(err.message)}</div>`;
+    }
+  }
+
+  async function openSettings() {
+    $('#settings-modal').classList.remove('hidden');
+    $('#settings-preview').innerHTML = `<div class="muted small">正在读取配置状态…</div>`;
+    try {
+      const data = await api('/api/settings');
+      syncSettingsSelection(data.config?.llmMode || 'agent');
+      renderSettingsPreview(data.llm, false);
+    } catch (err) {
+      $('#settings-preview').innerHTML = `<div class="settings-preview-reason">读取失败：${esc(err.message)}</div>`;
+    }
+  }
+
+  function closeSettings() {
+    $('#settings-modal').classList.add('hidden');
+  }
+
+  async function saveSettings() {
+    const mode = selectedSettingsMode();
+    const btn = $('#settings-save');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const data = await api('/api/settings', { method: 'POST', body: JSON.stringify({ llmMode: mode }) });
+      renderSettingsPreview(data.llm, false);
+      toast(
+        `LLM 配置已切换为：${mode === 'agent' ? '自动读取当前 Agent 模型' : '环境变量'}${
+          data.llm?.configured ? `（${data.llm.model || data.llm.providerName || '已配置'}）` : `（当前未就绪：${data.llm?.reason || '未配置'}）`
+        }`,
+        data.llm?.configured ? 'success' : 'info',
+        5200,
+      );
+      closeSettings();
+      await refreshAll();
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Refresh + events
   // ---------------------------------------------------------------------------
   function renderStoreSelect(overview) {
@@ -607,7 +707,11 @@
           ? `${s.name}: 新提案/待审 ${s.proposed.length} · 收件箱 ${s.inboxProcessed} · 过期 ${s.expired.length} · 画像${s.profileUpdated ? '更新' : '不变'}`
           : `${s.name}: 跳过（${s.skippedReason || '未运行'}）`,
       );
-      const head = `✦ 整合${report.ran ? '完成' : '未运行'}${report.llmUsed ? '（LLM 已启用）' : '（未配置 LLM，仅结构化/启发式）'}`;
+      const head = `✦ 整合${report.ran ? '完成' : '未运行'}${
+        report.llmUsed
+          ? `（LLM 已启用 · ${report.llmSource === 'agent' ? '自动读取当前 Agent 模型' : '环境变量'}${report.llmModel ? ` · ${report.llmModel}` : ''}）`
+          : `（未启用 LLM${report.llmReason ? `：${report.llmReason}` : ''}，仅结构化/启发式）`
+      }`;
       const errs = report.errors?.length ? `\n⚠ ${report.errors.join('\n')}` : '';
       toast(`${head}\n${lines.join('\n') || '没有可处理的记忆库'}${errs}`, report.errors?.length ? 'error' : 'success', 7500);
       await refreshAll();
@@ -635,6 +739,30 @@
       }
     });
     $('#btn-consolidate').addEventListener('click', runConsolidate);
+    $('#btn-settings').addEventListener('click', openSettings);
+    $('#settings-close').addEventListener('click', closeSettings);
+    $('#settings-cancel').addEventListener('click', closeSettings);
+    $('#settings-save').addEventListener('click', saveSettings);
+    $('#settings-modal').addEventListener('click', (e) => {
+      if (e.target === $('#settings-modal')) closeSettings();
+    });
+    $('#settings-options').addEventListener('change', (e) => {
+      const radio = e.target.closest('input[name="llmMode"]');
+      if (radio) void previewSettings(radio.value);
+    });
+    $$('#settings-options .settings-option').forEach((el) => {
+      el.addEventListener('click', () => {
+        const mode = el.dataset.mode;
+        if (mode && selectedSettingsMode() !== mode) void previewSettings(mode);
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('#settings-modal').classList.contains('hidden')) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSettings();
+      }
+    });
 
     $('#nebula-search').addEventListener('input', (e) => {
       state.query = e.target.value.trim();

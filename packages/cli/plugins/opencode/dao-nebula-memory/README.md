@@ -1,6 +1,6 @@
 # Dao Nebula Memory · OpenCode 插件
 
-低消耗的自动记忆 / 自动整理 / 自动召回插件（OpenCode V2 事件与 hook API）。插件本身**不调用 LLM**，也不会启动管理页 Web 服务。
+低消耗的自动记忆 / 自动整理 / 自动召回插件（OpenCode V2 事件与 hook API）。捕获与召回全程在本地完成，不调用 LLM；自动整理通过 `dn consolidate` 按 `~/.dao-nebula/config.json` 的 `llmMode` 决定是否使用 LLM（默认 `agent`：运行时只读复用当前 Agent 模型与凭据，不落盘）。插件不会启动管理页 Web 服务。
 
 ## 安装
 
@@ -23,8 +23,8 @@ dn plugin status
 | --- | --- | --- |
 | 自动捕获 | `session.status=idle` / `session.compacted` / `session.deleted` | 本地规则抽取，不调用 LLM；只把最近 6 条用户消息与 5 条助手回复文本（截断）交给 `dn capture` |
 | 自动召回 | 每次用户 prompt 发送前 | 调用 `dn recall` 本地关键词/2–3-gram 打分；仅当有命中时向 system context 注入 ≤ `DAO_NEBULA_RECALL_BUDGET`（默认 240）tokens、≤3 条；注入过的不再重复 |
-| 自动整理 | 捕获有变化后（默认冷却 5 分钟） | `dn consolidate --no-llm --quiet --scope project`：TTL、收件箱、启发式去重提案、画像/索引刷新 |
-| 闲时整理 | 由 `dn scheduler install` 的定时任务负责 | 仅在空闲后运行；配置了 LLM 时才发提案（只提案不自动应用） |
+| 自动整理 | 捕获有变化后（默认冷却 5 分钟） | `dn consolidate --quiet --scope project`：TTL、收件箱、启发式去重提案、LLM 提案（遵循 `llmMode`，仅在活跃记忆变化时调用）、画像/索引刷新 |
+| 闲时整理 | 由 `dn scheduler install` 的定时任务负责 | 仅在空闲后运行；遵循 `llmMode` 解析 LLM（`agent` 模式由 launchd 进程直接只读读取 OpenCode 配置/凭据，不依赖 shell 环境变量），只提案不自动应用 |
 | 管理页 | 不启动 | 需要时在终端运行 `dn ui`（默认仅 `127.0.0.1` 监听） |
 
 ## 环境变量
@@ -34,7 +34,7 @@ dn plugin status
 - `DAO_NEBULA_AUTO_CWD`：显式指定自动捕获/召回的目标仓库目录；默认使用会话所在 git 仓库，会话在家目录等非 git 目录打开时会从工具调用里出现的仓库路径推断，推断不到则回退到会话目录
 - `DAO_NEBULA_RECALL_BUDGET`：自动召回的 token 预算，默认 `240`
 - `DAO_NEBULA_RECALL_LIMIT`：自动召回最多条数，默认 `3`
-- `DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES`：插件触发本地整理的冷却分钟数，默认 `5`
+- `DAO_NEBULA_AUTO_CONSOLIDATE_MINUTES`：插件触发自动整理的冷却分钟数，默认 `5`（冷却期内不重复执行；LLM 提案还会按活跃记忆变化去重）
 - `DAO_NEBULA_AUTO_DEBUG=1`：把插件排错信息输出到 stderr
 
 ## 手动等价命令

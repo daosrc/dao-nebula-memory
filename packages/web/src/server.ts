@@ -9,16 +9,18 @@ import {
   archiveRecord,
   buildGraph,
   consolidate,
+  describeLlmConfig,
   findProposalInStores,
   findRecordInStores,
   historyRecords,
-  llmConfigFromEnv,
   openWorkspace,
+  readConfig,
   readRegistry,
   rejectProposal,
   rejectRecord,
   setPinned,
   storeFor,
+  writeConfig,
   type MemoryRecord,
   type NebulaWorkspace,
   type Store,
@@ -176,6 +178,31 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   const method = req.method ?? 'GET';
   const p = url.pathname;
 
+  if (method === 'GET' && p === '/api/settings') {
+    const config = readConfig();
+    ctx.ws.config = config;
+    const previewMode = url.searchParams.get('llmMode');
+    const preview = previewMode === 'agent' || previewMode === 'env' ? previewMode : undefined;
+    json(res, 200, {
+      config,
+      llm: describeLlmConfig(preview ?? config.llmMode),
+      previewing: Boolean(preview && preview !== config.llmMode),
+    });
+    return true;
+  }
+
+  if (method === 'POST' && p === '/api/settings') {
+    const body = await readBody(req);
+    const llmMode = String(body.llmMode ?? '');
+    if (llmMode !== 'agent' && llmMode !== 'env') {
+      throw new Error('llmMode 只支持 agent（自动读取当前 Agent 模型）或 env（环境变量）');
+    }
+    const config = writeConfig({ llmMode });
+    ctx.ws = openWorkspace(ctx.ws.cwd);
+    json(res, 200, { ok: true, config, llm: describeLlmConfig(config.llmMode) });
+    return true;
+  }
+
   if (method === 'GET' && p === '/api/overview') {
     const entries = knownStoreEntries(ctx);
     const catalog = entries.map((e) => {
@@ -199,6 +226,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
     const total = existing.reduce((n, e) => n + e.records, 0);
     const pendingRecords = existing.reduce((n, e) => n + e.pendingRecords, 0);
     const pendingProposals = existing.reduce((n, e) => n + e.proposals, 0);
+    const llm = describeLlmConfig(ctx.ws.config.llmMode);
     json(res, 200, {
       version: '0.1.0',
       workspace: {
@@ -212,7 +240,8 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
       },
       defaultStore: defaultStoreKey(entries),
       counts: { records: total, pendingRecords, pendingProposals },
-      llmConfigured: Boolean(llmConfigFromEnv()),
+      llmConfigured: llm.configured,
+      llm,
       config: ctx.ws.config,
       stores: existing.map((e) => ({
         name: e.name,
@@ -229,7 +258,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   if (method === 'GET' && p === '/api/graph') {
     const stores = selectedStores(ctx, url);
     const graph = buildGraph(stores);
-    json(res, 200, { ...graph, llmConfigured: Boolean(llmConfigFromEnv()) });
+    json(res, 200, { ...graph, llmConfigured: describeLlmConfig(ctx.ws.config.llmMode).configured });
     return true;
   }
 

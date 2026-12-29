@@ -34,14 +34,19 @@ export function slugify(name: string): string {
   return s || 'project';
 }
 
+export type LlmMode = 'agent' | 'env';
+
 export interface NebulaConfig {
   idleMinutes: number;
   autoArchiveDays: number;
+  /** LLM 整合配置来源：agent = 运行时从当前 Agent 读取（默认，不落盘）；env = DAO_NEBULA_LLM_* 环境变量。 */
+  llmMode: LlmMode;
 }
 
 export const DEFAULT_CONFIG: NebulaConfig = {
   idleMinutes: 10,
   autoArchiveDays: 0,
+  llmMode: 'agent',
 };
 
 export function readConfig(): NebulaConfig {
@@ -51,6 +56,7 @@ export function readConfig(): NebulaConfig {
     return {
       idleMinutes: typeof raw.idleMinutes === 'number' && raw.idleMinutes >= 0 ? raw.idleMinutes : DEFAULT_CONFIG.idleMinutes,
       autoArchiveDays: typeof raw.autoArchiveDays === 'number' ? raw.autoArchiveDays : DEFAULT_CONFIG.autoArchiveDays,
+      llmMode: raw.llmMode === 'env' ? 'env' : 'agent',
     };
   } catch {
     return { ...DEFAULT_CONFIG };

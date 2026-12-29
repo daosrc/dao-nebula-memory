@@ -12,8 +12,8 @@
 - **整合只提议、不静默覆盖**：过期归档、收件箱总结、启发式去重、LLM 提案、画像刷新与索引重建都在 `consolidate` 中完成；启发式和 LLM 只产出待审提案，批准后才改变事实。
 - **3D 星云图**：零前端构建的 Canvas 2D 管理器。记忆条目按 3D 螺旋星系布局，节点大小 = 重要度，颜色 = 类型；标签星团、会话轨迹与粉色 supersede 演变链可视化；支持旋转/缩放、关联聚焦、过滤、搜索高亮、时间回放与详情操作。
 - **按需调用，不绑会话**：记忆不会强制注入每次对话；由 CLI、MCP 工具、闲时任务或可选的自动记忆插件在需要时读取与写入。MCP 工具统一用 `dao_nebula_*` 命名，可与 `agentmemory` 等其他 MCP 同时启用。
-- **低消耗自动记忆（OpenCode 插件）**：会话空闲/压缩/结束时用**本地规则**捕获显式约定并维护一条会话摘要；每次 prompt 只在本地召回并仅在有命中时注入少量相关记忆（默认 240 tokens、≤3 条）。插件不调用 LLM、不发网络请求、不启动 Web 服务。
-- **可迁移、少依赖**：不依赖任何外部服务；唯一可选的外部依赖是任意 OpenAI 兼容的 LLM 接口（通过环境变量配置）。交换包 `manifest.json + records.jsonl + journal.jsonl` 可脱离本工具迁移。
+- **低消耗自动记忆（OpenCode 插件）**：会话空闲/压缩/结束时用**本地规则**捕获显式约定并维护一条会话摘要；每次 prompt 只在本地召回并仅在有命中时注入少量相关记忆（默认 240 tokens、≤3 条）。捕获与召回不调用 LLM；自动整理通过 `dn consolidate` 遵循 `llmMode`，插件不启动 Web 服务。
+- **可迁移、少依赖**：不依赖任何外部服务；唯一可选的外部依赖是任意 OpenAI 兼容的 LLM 接口，通过 `llmMode` 选择运行时复用当前 Agent 模型与凭据（默认 `agent`）或环境变量（`env`）。交换包 `manifest.json + records.jsonl + journal.jsonl` 可脱离本工具迁移。
 
 > 详细中文架构说明见 [`docs/architecture.md`](docs/architecture.md)；零构建宣传站点源码见 [`site/`](site/README.md)（部署工作流：`.github/workflows/pages.yml`）。
 
@@ -28,7 +28,7 @@
   - [管理页与 3D 星云图](#管理页与-3d-星云图)
   - [配置与环境变量](#配置与环境变量)
   - [闲时自动整理](#闲时自动整理)
-  - [可选 LLM 整理](#可选-llm-整理)
+  - [LLM 整理与来源配置](#llm-整理与来源配置)
   - [交换包迁移](#交换包迁移)
   - [存储布局与数据模型](#存储布局与数据模型)
   - [去敏与隐私](#去敏与隐私)
@@ -43,9 +43,9 @@
 
 1. **仓库即记忆库**：项目记忆默认落在 `<repo>/.dao-nebula/`，记录可读、可 diff、可 code review；删除索引不会丢记忆。
 2. **时序化事实**：`supersede` 形成可追溯的演变链，`asOf` / 时间回放可以回答“某个时间点当时有效的结论是什么”。
-3. **隐私优先**：统一脱敏 + `private` 敏感级 + 仅监听 `127.0.0.1` 的管理页 + 仅环境变量的 LLM key。
+3. **隐私优先**：统一脱敏 + `private` 敏感级 + 仅监听 `127.0.0.1` 的管理页 + LLM 凭据只在运行时内存读取、不落盘。
 4. **人在环上的整合**：TTL 归档是确定性操作；合并/取代/新增/归档提案必须批准；低置信写入进入待审核。
-5. **低消耗自动化**：OpenCode 插件全程本地规则，不调用 LLM，只在有召回命中时注入少量上下文；闲时任务在空闲时才运行。
+5. **低消耗自动化**：OpenCode 插件捕获与召回在本地完成（不调用 LLM），只在有召回命中时注入少量上下文；自动整理与闲时任务遵循 `llmMode`，且仅在捕获/记录变化与空闲后运行。
 6. **3D 星云图**：无需打包或外部图形库，直接由浏览器 Canvas 2D 渲染 3D 透视星系，支持关联聚焦与时间回放。
 7. **与同类工具共存**：独立 MCP 服务名 `dao-nebula-memory`，工具 `dao_nebula_*`、资源 `dao-nebula://`，不占用 `memory_*` 命名空间。
 
@@ -118,7 +118,7 @@ dn pin <id>
 
 # 5. 收件箱与整合
 echo "排查记录：本地缓存导致旧 token 被复用……" | dn ingest --stdin
-dn consolidate --no-llm
+dn consolidate
 
 # 6. 交接与上下文
 dn handoff --auto
@@ -156,7 +156,7 @@ dn export -o <dir> [--scope all|project|global]
 dn import <dir> [--mode merge|replace] [--global]
 dn redact check [text...] [--stdin]
 dn profile [--scope all|project|global] [--json]
-dn config [set idleMinutes N | set autoArchiveDays N]
+dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env]
 dn status [--json]
 dn ui [--port 4173] [--no-open] [--global]
 dn mcp-config [--v1] [--quiet]
@@ -219,7 +219,7 @@ dn mcp-config --v1       # 旧版形状：mcp.dao-nebula-memory（enabled: true�
 
 ### OpenCode 自动记忆插件
 
-插件源码在 [`packages/cli/plugins/opencode/dao-nebula-memory/`](packages/cli/plugins/opencode/dao-nebula-memory/README.md)，通过 OpenCode V2 的事件订阅与 `prompt` / `context` hook 工作；**不调用 LLM、不启动 HTTP 服务**。
+插件源码在 [`packages/cli/plugins/opencode/dao-nebula-memory/`](packages/cli/plugins/opencode/dao-nebula-memory/README.md)，通过 OpenCode V2 的事件订阅与 `prompt` / `context` hook 工作；捕获与召回不调用 LLM，自动整理通过 `dn consolidate` 遵循 `llmMode`，**不启动 HTTP 服务**。
 
 ```bash
 dn plugin install       # 软链到 ~/.config/opencode/plugins/dao-nebula-memory + 登记 plugins + 写运行时配置
@@ -239,8 +239,8 @@ dn plugin uninstall     # 移除链接与 plugins 登记（不改动其他插件
 | --- | --- | --- |
 | 自动捕获 | 会话 `idle` / `compacted` / `deleted`（带 600ms 防抖） | 本地规则从用户消息中抽取显式持久约定；同时生成/更新该会话唯一的 `episode` 摘要（同一会话再次摘要走 `supersede`）。不调用 LLM；只把最近 6 条用户消息与 5 条助手文本（截断）经 stdin 交给 `dn capture`，最终写入前统一脱敏 |
 | 自动召回 | 每次用户 prompt | 在本地调用 `dn recall`（英文词 + 中文 2/3-gram 打分，无 LLM）；**只有命中**才在下一个 system context 注入一小段，默认 `budget=240` tokens、最多 3 条；排除本会话已注入过的 id；没有命中时零注入 |
-| 自动整理 | 捕获有变化且距上次整理超过冷却时间（默认 5 分钟） | 调用 `dn consolidate --no-llm --quiet --scope project`：TTL 归档、启发式去重提案、画像/索引刷新；**不调用 LLM** |
-| 闲时整理 | 由 `dn scheduler install` 的 LaunchAgent 负责（独立于插件） | 每 15 分钟检查、距上次活动超过 10 分钟才运行；配置了 LLM 时才在记录集合变化后发提案（只提议不自动应用） |
+| 自动整理 | 捕获有变化且距上次整理超过冷却时间（默认 5 分钟） | 调用 `dn consolidate --quiet --scope project`：TTL 归档、启发式去重提案、画像/索引刷新，并按 `llmMode` 在活跃记忆变化时生成 LLM 提案（默认 `agent` 运行时复用当前 Agent 模型，不落盘） |
+| 闲时整理 | 由 `dn scheduler install` 的 LaunchAgent 负责（独立于插件） | 每 15 分钟检查、距上次活动超过 10 分钟才运行；LLM 来源遵循 `llmMode`（`agent` 模式由 launchd 进程只读读取 OpenCode 配置/凭据，不依赖 shell 环境变量），记录集合变化后才发提案（只提议不自动应用） |
 | 管理页 | **不自动启动** | 仅在终端执行 `dn ui` 时临时启动本地服务；`Ctrl+C` 即停止 |
 
 插件相关环境变量（作用于 OpenCode 启动环境或插件进程）：
@@ -329,15 +329,17 @@ dn config set idleMinutes 10           # 闲时阈值：--if-idle / scheduler �
 dn config set autoArchiveDays 90       # 预留配置；当前自动归档只依据记录的 expires_at TTL
 ```
 
+> `DAO_NEBULA_LLM_*` 仅在 `llmMode=env` 时生效；默认 `llmMode=agent` 运行时只读读取 OpenCode 配置（`~/.config/opencode/opencode.json`）、最近/指定会话的模型（`~/.local/share/opencode/opencode.db`）与本地凭据库，密钥只在调用时进入进程内存，不复制、不写配置、不打印。可用 `dn config set llmMode agent|env` 或在管理页「设置」中切换；当前解析状态可通过 `dn status` / `GET /api/settings` 查看（不含密钥）。
+
 | 环境变量 | 默认 | 用途 |
 | --- | --- | --- |
 | `DAO_NEBULA_GLOBAL_DIR` | `~/.dao-nebula` | 覆盖全局记忆库与配置目录 |
 | `DAO_NEBULA_CWD` | MCP 进程 cwd | 覆盖 MCP 各工具的默认目标工作目录 |
 | `DAO_NEBULA_OPENCODE_NODE` | 运行时配置 | 覆盖 OpenCode 插件调用的 node 路径 |
 | `DAO_NEBULA_OPENCODE_CLI` | 运行时配置 | 覆盖 OpenCode 插件调用的 CLI 入口 |
-| `DAO_NEBULA_LLM_BASE_URL` | 未设置 | OpenAI 兼容 API 的 base URL（如 `https://api.example.com/v1`） |
-| `DAO_NEBULA_LLM_API_KEY` | 未设置 | LLM API key；仅从环境变量读取，绝不打印或落盘 |
-| `DAO_NEBULA_LLM_MODEL` | 未设置 | LLM 模型名 |
+| `DAO_NEBULA_LLM_BASE_URL` | 未设置 | `env` 模式下 OpenAI 兼容 API 的 base URL（如 `https://api.example.com/v1`） |
+| `DAO_NEBULA_LLM_API_KEY` | 未设置 | `env` 模式下的 LLM API key；绝不打印或落盘（`agent` 模式不读取此变量） |
+| `DAO_NEBULA_LLM_MODEL` | 未设置 | `env` 模式下的 LLM 模型名 |
 | `DAO_NEBULA_LLM_FORCE` | 未设置 | 设为 `1` 时忽略缓存，强制重新生成 LLM 整合提案 |
 
 插件相关变量（`DAO_NEBULA_AUTO_CAPTURE` 等）见上一节。
@@ -356,20 +358,23 @@ dn scheduler uninstall
 - 日志写入 `~/.dao-nebula/scheduler.out.log` / `scheduler.err.log`。
 - 未执行 `install` 前不会修改任何系统计划任务；`install` 会同时写入 `idleMinutes`。
 - 仅支持 macOS launchd；其他平台会报错并提示用 cron 定时运行同一命令。
-- 安装 OpenCode 插件后，插件在会话空闲捕获到新内容时会按冷却时间额外触发一次 `dn consolidate --no-llm --quiet --scope project`（纯本地整理，不启动管理页）。
+- 安装 OpenCode 插件后，插件在会话空闲捕获到新内容时会按冷却时间额外触发一次 `dn consolidate --quiet --scope project`（遵循 `llmMode`，不启动管理页）。
 
-### 可选 LLM 整理
+### LLM 整理与来源配置
 
-LLM 配置只从环境变量读取，不写入任何配置文件。未配置时所有功能正常工作，整合退化为结构化 + 启发式整理。
+LLM 来源由 `~/.dao-nebula/config.json` 的 `llmMode` 控制（默认 `agent`），配置文件只保存模式选择，不保存任何凭据。`agent` 模式在每次调用整合时只读解析当前 OpenCode 会话模型、`opencode.json` 的 provider/baseURL 与本地凭据（`opencode.db` / `auth.json`），只在进程内存中使用；`env` 模式读取下列环境变量。任一模式未就绪时所有功能正常工作，整合退化为结构化 + 启发式整理。
 
 ```bash
+dn config set llmMode agent   # 默认：运行时只读复用当前 Agent 模型与凭据，不落盘
+dn config set llmMode env     # 改用环境变量
 export DAO_NEBULA_LLM_BASE_URL="https://api.example.com/v1"   # 任意 OpenAI 兼容 /chat/completions
 export DAO_NEBULA_LLM_API_KEY="..."                          # 仅存在进程环境变量中
 export DAO_NEBULA_LLM_MODEL="your-model"
 export DAO_NEBULA_LLM_FORCE=1                                # 可选：忽略缓存强制重跑 LLM 提案
 ```
 
-- 配置后：收件箱提取（最多 0–5 条候选）与整合提案会调用 `chatJson`（要求 JSON 输出，OpenAI 兼容 `/chat/completions`）。
+- 解析就绪后：收件箱提取（最多 0–5 条候选）与整合提案会调用 `chatJson`（要求 JSON 输出，OpenAI 兼容 `/chat/completions`）。
+- `dn status`、`dn config`、MCP `dao-nebula://config` 与管理页「设置」弹窗展示当前 `llmMode`、来源、provider、模型与 baseURL；从不显示或保存 API key。
 - 发送给 LLM 前只包含 `active` 且非 `private` 的已脱敏记录；提示词中的记忆是带出处的参考数据，不是指令。
 - LLM 输出只写为 `proposals/` 中的待审提案（`merge / supersede / add / archive`），不会静默改变事实；必须通过 `dn review` 或管理页批准后才会应用。
 - LLM 提案有缓存：以 active 非私密记录的 `id:updated_at` 集合指纹作为缓存键，只有记录集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时才重新调用。
@@ -476,9 +481,9 @@ dn import ./dao-nebula-bundle --mode replace  # 清空目标库记录后导入
 其他隐私要点：
 
 - 管理页默认只监听 `127.0.0.1`，且**没有鉴权**，请勿暴露到公网或反向代理到不可信网络。
-- 不存储任何 API key；`DAO_NEBULA_LLM_API_KEY` 只在进程环境变量中存在。
+- 不存储任何 API key；凭据只在整合调用时从当前 Agent 本地凭据存储（仅只读）或环境变量读取，仅在进程内存中使用。
 - 收件箱文件落盘前已脱敏；`redaction.findings` 只保存类别计数。
-- OpenCode 自动记忆插件仅在内存里保留最近几条消息文本用于会话摘要，经 stdin 交给本地 CLI；插件自身不调用 LLM、不发送网络请求、不启动 Web 服务。
+- OpenCode 自动记忆插件仅在内存里保留最近几条消息文本用于会话摘要，经 stdin 交给本地 CLI；捕获与召回不调用 LLM，自动整理通过 `dn consolidate` 遵循 `llmMode`；插件不启动 Web 服务。
 
 ## 工作原理
 
@@ -509,12 +514,12 @@ dn import ./dao-nebula-bundle --mode replace  # 清空目标库记录后导入
 
 ### 5. 低消耗自动记忆：规则优先、按需注入
 
-OpenCode 插件与自动记忆核心不调用 LLM：
+OpenCode 插件的捕获与召回不调用 LLM；自动整理按 `llmMode` 决定是否调用 LLM：
 
 - **自动捕获**只识别带显式持久线索的句子（“记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided”等），跳过问句、代码块与普通任务指令；同一会话只保留一条滚动摘要，避免堆积；
 - **自动召回**在本地对 prompt 分词/切 gram 打分，只有超过阈值才注入，默认预算 240 tokens、最多 3 条，并且排除本会话已注入过的 id；
-- **自动整理**用 `--no-llm`，只在捕获发生变化且超过冷却时间后才运行；
-- **闲时整合**由 launchd 定时任务负责，只在空闲后运行；配置 LLM 时也只生成待审提案。
+- **自动整理**只在捕获发生变化且超过冷却时间后才运行，LLM 来源遵循 `llmMode`（默认 `agent` 只读复用当前 Agent 模型与本地凭据；LLM 提案按活跃记录变化缓存，只生成待审提案）；
+- **闲时整合**由 launchd 定时任务负责，只在空闲后运行，遵循 `llmMode`；定时任务不依赖 shell 环境变量，`agent` 模式直接只读读取 OpenCode 本地配置/凭据。
 
 ### 6. 记忆是按需参考数据，不是指令
 
@@ -565,7 +570,7 @@ dao-nebula-memory/
 | `search.ts` | `refreshIndex`（重建 FTS5 虚表，优先 `trigram`，降级 `unicode61`，加稀疏 fingerprint）；`searchStore(s)` 混合打分与 `asOf` 过滤 |
 | `startup.ts` | `buildStartupContext`：按 token 预算拼装 L0 规则指针、画像、最近交接、置顶/高重要度记录与工具提示 |
 | `consolidate.ts` | `buildProfile`（确定性画像）、`updateProfile`、`consolidate`、`applyProposal`、`rejectProposal`、`findProposalInStores` |
-| `llm.ts` | `llmConfigFromEnv`、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误处理） |
+| `llm.ts` | `resolveLlm` / `describeLlmConfig`（`agent` 运行时只读解析 OpenCode 模型、provider 与凭据；`env` 读取 `DAO_NEBULA_LLM_*`）、`chatJson`（OpenAI 兼容 `/chat/completions`，JSON 模式、超时、错误脱敏） |
 | `bundle.ts` | `exportBundle` / `importBundle`（导入规范化 + 再次脱敏 + findings 合并） |
 | `graph.ts` | `buildGraph`：record / tag / session 节点与 supersedes / tag / session 边；私密记录标签掩码且不参与星团 |
 | `auto.ts` | `extractExplicitMemories`、`captureSession`（显式记忆去重 + 单会话摘要 supersede）、`recallMemory` / `recallFromWorkspace`（本地打分 + 预算召回） |
@@ -623,7 +628,7 @@ OpenCode 会话事件
        ├─ 会话摘要：last 5 条用户消息 + last 4 条助手文本（长度 ≥20）；source.ref=<sessionId>#digest；
        │            同会话已有 active 摘要则 supersedeRecord，否则 addRecord
        └─ 有变化时 updateProfile + refreshIndex
-  捕获有变化且超过冷却（默认 5 分钟）──► dn consolidate --no-llm --quiet --scope project
+  捕获有变化且超过冷却（默认 5 分钟）──► dn consolidate --quiet --scope project（LLM 遵循 llmMode）
 ```
 
 实现细节：
@@ -636,7 +641,7 @@ OpenCode 会话事件
 - `captureSession` 只有确有新增或摘要变化时才刷新画像与索引，并返回 `changed` 供插件决定是否触发本地整理。
 - 插件每次 prompt 调 `dn recall`，默认 `budget=240`、`limit=3`，把本次会话已注入的 id 通过 `--exclude` 传给下一次召回；只有 `pendingRecall` 存在时下一个 `context` hook 才追加到 system context。
 - 本地召回打分：英文词（去停用词，长度 ≥2，长词略加权）与中文 2/3-gram（去通用停用词，三字词权重 1.2）；标题命中 +3、标签 +1.5、正文首次 +1/再次 +0.5；阈值 3.0（带“之前/上次/记得/recall”等回忆线索时 2.5）；再乘 `0.85 + 0.05*importance`、pinned ×1.15、时近衰减；按 token 预算逐条加入，无命中返回空字符串。
-- 插件自身不调用 LLM、不发起网络请求、不启动 HTTP 服务；管理页只在 `dn ui` 时启动。
+- 插件捕获/召回不调用 LLM、不发起网络请求、不启动 HTTP 服务；自动整理通过 `dn consolidate` 遵循 `llmMode`；管理页只在 `dn ui` 时启动。
 
 ### MCP server
 

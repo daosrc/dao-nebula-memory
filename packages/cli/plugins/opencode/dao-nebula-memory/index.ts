@@ -7,7 +7,8 @@
 // - 自动召回：每次用户 prompt 触发一次本地 `dn recall`（FTS/规则，不调用 LLM）；
 //   只有命中时才在下一个 system context 注入一小段（默认 ≤240 tokens，≤3 条），
 //   并排除本会话已注入过的记录。
-// - 自动整理：捕获有变化后按冷却时间（默认 5 分钟）触发 `dn consolidate --no-llm --quiet`；
+// - 自动整理：捕获有变化后按冷却时间（默认 5 分钟）触发 `dn consolidate --quiet --scope project`；
+//   LLM 来源遵循 ~/.dao-nebula/config.json 的 llmMode（默认 agent：运行时只读复用当前 Agent 模型与凭据，不落盘）。
 //   周期性的闲时整理仍由 `dn scheduler install` 负责。
 // - 管理页不在这里启动：只能在终端执行 `dn ui` 时临时运行。
 //
@@ -299,7 +300,7 @@ async function captureNow(sid, reason) {
   }
   if (changed && Date.now() - lastOrganizeAt > ORGANIZE_MINUTES * 60_000) {
     lastOrganizeAt = Date.now();
-    const org = await runCli(["consolidate", "--no-llm", "--quiet", "--scope", "project"], undefined, cwd, 20000);
+    const org = await runCli(["consolidate", "--quiet", "--scope", "project"], undefined, cwd, 90000);
     if (!org.ok) debug("consolidate failed:", org.stderr.slice(0, 200));
   }
 }

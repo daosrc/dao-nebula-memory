@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { chatJson, llmConfigFromEnv, type LlmConfig } from './llm.js';
+import { chatJson, resolveLlm, type LlmConfig } from './llm.js';
 import { addRecord, archiveRecord, supersedeRecord } from './records.js';
 import { redactText } from './redact.js';
 import { refreshIndex } from './search.js';
@@ -24,6 +24,10 @@ export interface ConsolidationReport {
   ran: boolean;
   at: string;
   llmUsed: boolean;
+  llmMode: 'agent' | 'env';
+  llmSource: 'agent' | 'env' | null;
+  llmModel: string | null;
+  llmReason?: string;
   stores: StoreConsolidationReport[];
   errors: string[];
 }
@@ -290,11 +294,16 @@ export interface ConsolidateOptions {
 export async function consolidate(ws: NebulaWorkspace, opts: ConsolidateOptions = {}): Promise<ConsolidationReport> {
   const now = opts.now ?? new Date();
   const stores = opts.stores ?? readStores(ws, 'all');
-  const cfg = opts.useLlm === false ? null : llmConfigFromEnv();
+  const resolved = resolveLlm();
+  const cfg = opts.useLlm === false ? null : resolved.config;
   const report: ConsolidationReport = {
     ran: false,
     at: now.toISOString(),
     llmUsed: Boolean(cfg),
+    llmMode: resolved.info.mode,
+    llmSource: cfg ? resolved.info.source : null,
+    llmModel: cfg ? (resolved.info.model ?? null) : null,
+    ...(opts.useLlm !== false && !cfg && resolved.info.reason ? { llmReason: resolved.info.reason } : {}),
     stores: [],
     errors: [],
   };

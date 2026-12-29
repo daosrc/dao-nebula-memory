@@ -29,6 +29,7 @@ dn plugin status
 
 ## 环境变量
 
+- LLM 相关配置仅在 `llmMode=env` 时生效：优先使用管理页「设置」表单保存的 Base URL/模型与 macOS 系统钥匙串中的 API Key，未保存时回退到 `DAO_NEBULA_LLM_BASE_URL` / `DAO_NEBULA_LLM_API_KEY` / `DAO_NEBULA_LLM_MODEL`；API Key 不写入 `config.json`，也不会出现在状态输出中。
 - `DAO_NEBULA_AUTO_CAPTURE=0`：关闭自动捕获（仍可手动 `dn capture`）
 - `DAO_NEBULA_AUTO_RECALL=0`：关闭自动召回（MCP/CLI 按需检索不受影响）
 - `DAO_NEBULA_AUTO_CWD`：显式指定自动捕获/召回的目标仓库目录；默认使用会话所在 git 仓库，会话在家目录等非 git 目录打开时会从工具调用里出现的仓库路径推断，推断不到则回退到会话目录

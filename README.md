@@ -1,4 +1,4 @@
-# Dao Nebula Memory · 稻长期记忆云
+# Dao Nebula Memory · Dao 长期记忆云
 
 [简体中文](README.md) | [English](README.en.md)
 
@@ -9,11 +9,11 @@
 - **文件优先、随仓库走**：默认写入当前 git 仓库的 `.dao-nebula/`。规范数据是 `records/<id>.md`（YAML frontmatter + Markdown）与 `journal/YYYY-MM.jsonl`（append-only 事件日志）；`index.sqlite` 与 `cache/` 只是可随时重建的派生品。
 - **保留时序**：结论过时用 `supersede` 而不是物理覆盖。旧记录保留并写入 `superseded_by` / `valid_to`，可以查看完整演变链，也可以按时间点回放“当时有效的记忆”。
 - **统一脱敏闸门**：CLI / MCP / 收件箱 / 交换包导入 / 提案应用 / 自动捕获的所有写入都经过同一个脱敏闸门。密钥、token 等敏感片段不会落盘；`sensitivity: private` 默认不参与检索、启动上下文和 LLM 总结。
-- **安全自动处理、例外人工确认**：过期归档、收件箱总结、启发式去重、LLM 提案、画像刷新与索引重建都在 `consolidate` 中完成；默认 `autoApply=true` 会自动应用高置信度、低风险提案，并清理重复、失效或超过 14 天的提案；只有置顶、私密、最高重要度、低置信度项和低置信写入会留在待审核队列。
+- **安全自动处理、例外人工确认**：过期归档、收件箱总结、启发式去重、LLM 提案、画像刷新与索引重建都在 `consolidate` 中完成；默认 `autoApply=true` 会自动应用高置信度、低风险提案，并清理重复、失效或超过 14 天的提案；只有置顶、私密、最高重要度、低置信度项、手动提案和低置信写入会留在待审核队列。
 - **3D 星云图**：零前端构建的 Canvas 2D 管理器。记忆条目按 3D 螺旋星系布局，节点大小 = 重要度，颜色 = 类型；标签星团、会话轨迹与粉色 supersede 演变链可视化；支持旋转/缩放、关联聚焦、过滤、搜索高亮、时间回放与详情操作。
 - **按需调用，不绑会话**：记忆不会强制注入每次对话；由 CLI、MCP 工具、闲时任务或可选的自动记忆插件在需要时读取与写入。MCP 工具统一用 `dao_nebula_*` 命名，可与 `agentmemory` 等其他 MCP 同时启用。
 - **低消耗自动记忆（OpenCode 插件）**：会话空闲/压缩/结束时用**本地规则**捕获显式约定并维护一条会话摘要；每次 prompt 只在本地召回并仅在有命中时注入少量相关记忆（默认 240 tokens、≤3 条）。捕获与召回不调用 LLM；自动整理通过 `dn consolidate` 遵循 `llmMode`，插件不启动 Web 服务。
-- **可迁移、少依赖**：不依赖任何外部服务；唯一可选的外部依赖是任意 OpenAI 兼容的 LLM 接口，通过 `llmMode` 选择运行时复用当前 Agent 模型与凭据（默认 `agent`）或环境变量（`env`）。交换包 `manifest.json + records.jsonl + journal.jsonl` 可脱离本工具迁移。
+- **可迁移、少依赖**：不依赖任何外部服务；唯一可选的外部依赖是任意 OpenAI 兼容的 LLM 接口，通过 `llmMode` 选择运行时复用当前 Agent 模型与凭据（默认 `agent`），或在管理页「设置」表单手动填写 Base URL / API Key / 模型（`env`，API Key 仅存系统钥匙串），也可使用 `DAO_NEBULA_LLM_*` 环境变量。交换包 `manifest.json + records.jsonl + journal.jsonl` 可脱离本工具迁移。
 
 > 详细中文架构说明见 [`docs/architecture.md`](docs/architecture.md)；零构建宣传站点源码见 [`site/`](site/README.md)（部署工作流：`.github/workflows/pages.yml`）。
 
@@ -290,6 +290,7 @@ dn ui --global        # 只看全局库
 - **待审核**：整合自动应用后剩余的例外提案（`merge` / `supersede` / `add` / `archive`，展示 payload、置信度与原因）与低置信待审记忆，一键批准应用或拒绝。
 - **整合记录**：各库 journal 事件流（`add` / `supersede` / `archive` / `approve` / `pin` / `proposal_apply` / `proposal_reject` / `import` …），最新在前。
 - **整合按钮**：调用与 `dn consolidate` 相同的逻辑并提示结果（新提案、自动应用、自动清理、待审核数量）；若仍有待审核项会自动切到“待审核”。
+- **设置（⚙）**：切换 `llmMode`（`agent` / `env`）与自动处理 `autoApply`；选择 `env` 时展开 Base URL、API Key、模型表单，填写后点击「保存并生效」或按回车才会保存。Base URL 需为不含用户名/密码的 `http(s)://` 地址；API Key 不预填、不回显，已保存时留空沿用原值，填写新值则覆盖并写入 macOS 系统钥匙串。
 
 #### 星云图交互
 
@@ -315,6 +316,8 @@ GET  /api/proposals?store=
 POST /api/proposals/:id/action            # {action: approve|reject, reason?}
 POST /api/consolidate?store=              # 立即整合所选记忆库
 GET  /api/journal?store=&limit=
+GET  /api/settings[?llmMode=agent|env]    # config / llm 状态 / llmEnv 表单状态（不含密钥）；?llmMode= 仅预览
+POST /api/settings                        # {llmMode?, autoApply?, llmEnv?: {baseUrl, model, apiKey?}}；env 表单保存，响应不含密钥
 ```
 
 `store=` 取值：`project`（当前项目库）、`global`（全局库）、`project:<repo>/.dao-nebula`（已登记的其他项目，值需 URL 编码；catalog 中的 `key` 字段就是完整取值）、`all`（全部已有库）。旧参数 `scope=project|global|all` 仍兼容。
@@ -365,7 +368,7 @@ dn scheduler uninstall
 
 ### LLM 整理与来源配置
 
-LLM 来源由 `~/.dao-nebula/config.json` 的 `llmMode` 控制（默认 `agent`）。配置文件只保存模式、Base URL 与模型名，不保存 API key。`agent` 模式在每次调用整合时只读解析当前 OpenCode 会话模型、`opencode.json` 的 provider/baseURL 与本地凭据（`opencode.db` / `auth.json`），只在进程内存中使用；`env` 模式优先使用管理页「设置」表单保存的值（API Key 仅存 macOS 系统钥匙串），未保存时回退到下列环境变量。任一模式未就绪时所有功能正常工作，整合退化为结构化 + 启发式整理。
+LLM 来源由 `~/.dao-nebula/config.json` 的 `llmMode` 控制（默认 `agent`）。配置文件只保存模式、`llmEnvBaseUrl`、`llmEnvModel` 等非敏感字段，不保存 API key。`agent` 模式在每次调用整合时只读解析当前 OpenCode 会话模型、`opencode.json` 的 provider/baseURL 与本地凭据（`opencode.db` / `auth.json`），只在进程内存中使用；`env` 模式优先使用管理页「设置」表单保存的值（Base URL/模型写入 `config.json`，API Key 仅存 macOS 系统钥匙串），未保存时回退到下列环境变量。任一模式未就绪时所有功能正常工作，整合退化为结构化 + 启发式整理。
 
 ```bash
 dn config set llmMode agent   # 默认：运行时只读复用当前 Agent 模型与凭据，不落盘
@@ -707,7 +710,8 @@ node --check packages/web/public/nebula.js
 | --- | --- |
 | `redact.test.ts` | 常见 token 前缀、JWT/Bearer/URL 凭据/私钥/赋值、高熵串替换；中文、类型注解、变量名、git SHA、ULID、路径、id 不误伤；`redactFields` 计数 |
 | `store.test.ts` | add/读取/supersede/history/asOf、字段继承、短中文查询回退、FTS 英文查询、approve/reject/archive/pin、写入脱敏、启动上下文预算、项目库与全局库隔离与合并检索 |
-| `consolidate.test.ts` | TTL 归档、启发式 merge 提案与应用、收件箱降级为 pending episode、JSON 收件箱保留 findings、`--if-idle` 跳过与运行、提案拒绝、归档后默认检索隐藏但历史保留 |
+| `consolidate.test.ts` | TTL 归档、启发式 merge 提案与应用、收件箱降级为 pending episode、JSON 收件箱保留 findings、`--if-idle` 跳过与运行、提案拒绝、自动应用阈值与保护目标、重复/失效/超期提案清理、重复/近重复 add 拦截、LLM 置信度/缓存集成、归档后默认检索隐藏但历史保留 |
+| `llm.test.ts` | `agent` 模式 OpenCode JSONC provider/会话模型/本地凭据解析与缺失回退；`env` 模式环境变量与手动表单优先级；`describeLlmEnvConfig` 状态不含密钥；macOS 临时钥匙串读写/回读/删除与回退环境变量；`config.json` 不包含 API Key |
 | `bundle-graph.test.ts` | 导出/导入往返、导入再次脱敏并合并 findings、merge 跳过未变更、replace 清空旧记录、图节点/边（supersede 边、标签星团 ≥2、会话星团、私密掩码与排除） |
 | `auto.test.ts` | 显式线索抽取（跳过问句/普通任务指令）、会话捕获（脱敏、去重、摘要 supersede 链、空会话跳过）、本地召回（命中、私密/已取代/归档过滤、exclude、预算截断、捕获内容可被 FTS 检索） |
 

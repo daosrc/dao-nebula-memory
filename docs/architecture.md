@@ -113,7 +113,8 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
   - 聚焦与过滤：选中记录沿 supersede 边双向 BFS 找完整演变链，再找相邻标签/会话星团及其关联记录，压暗其余节点（背景 0.56）并只高亮聚焦子图（最多 11 个关联标签）；选中星团显示直接成员；搜索按标题/标签/类型匹配并压暗非匹配；时间回放把 0–100 映射到最早 `created_at` 至 now，过滤未来 `created_at/valid_from`、已过 `valid_to` 及 pending/archived。
   - 交互与性能：`requestAnimationFrame` 循环；`setActive(false)` 在切到其他 tab 时停止场景计算；ResizeObserver 处理画布尺寸与 DPR；拖拽旋转、滚轮缩放（0.55–3.6）、双击/`R` 复位、点击空白/`Esc` 取消聚焦、`F` 切换过滤面板、随机聚焦、切换记忆库重新 `setData` 并保留仍可见的选中节点。
 - 详情面板在 `GET /api/records/:id` 后渲染完整元数据、去敏统计、正文、标签、历史链与操作按钮；操作后 `refreshAll()` 重新拉取所有视图数据。
-- 写操作：记录动作统一 `POST /api/records/:id/action`（approve/reject 仅允许 `pending_review`）；提案动作 `POST /api/proposals/:id/action`；`POST /api/consolidate` 运行整合并刷新 workspace（`globalOnly` 模式不使用 LLM）；`GET/POST /api/settings` 读取/预览/保存 `llmMode`（GET 支持 `?llmMode=` 预览，响应只含不含密钥的 `LlmStatus`）。
+- 写操作：记录动作统一 `POST /api/records/:id/action`（approve/reject 仅允许 `pending_review`）；提案动作 `POST /api/proposals/:id/action`；`POST /api/consolidate` 运行整合并刷新 workspace（`globalOnly` 模式不使用 LLM）。
+- 设置接口：`GET /api/settings` 返回 `config`、`llm` 与 `llmEnv` 表单状态（`baseUrl/model/savedBaseUrl/savedModel/apiKeyStored/apiKeyFromEnv/keychainAvailable`，绝不返回 API Key）；带 `?llmMode=agent|env` 时只预览该模式的解析结果。`POST /api/settings` 可更新 `llmMode`、`autoApply`；传入 `llmEnv: {baseUrl, model, apiKey?}` 时要求同时处于 `env` 模式，校验 Base URL 为不含用户名/密码的 http(s) 地址、模型非空，API Key 可以为空（沿用钥匙串或环境变量）或新值（写入系统钥匙串）。Base URL 与模型写入 `config.json` 的 `llmEnvBaseUrl` / `llmEnvModel`，响应只返回最新状态与表单状态，不包含密钥。
 
 ## 10. 调度（scheduler.ts）
 
@@ -143,6 +144,7 @@ OpenCode 会话事件
 
 - `redact.test.ts`：常见 token 前缀、JWT/Bearer/URL 凭据/私钥/赋值、高熵串被替换；中文散文、类型注解、变量名、git SHA、ULID、路径、id 不误伤；`redactFields` 汇总计数。
 - `store.test.ts`：add/读取/supersede/history/asOf 检索、字段继承、短中文查询回退、FTS 英文查询；approve/reject/archive/pin 与写入去敏；启动上下文包含画像/交接/置顶且遵守预算；项目库与全局库独立且合并可检索。
-- `consolidate.test.ts`：TTL 归档、启发式 merge 提案与应用、收件箱降级为 pending episode（含 JSON 收件箱保留 findings）、`--if-idle` 跳过与运行、提案拒绝、归档后默认检索不可见但历史保留。
+- `consolidate.test.ts`：TTL 归档、启发式 merge 提案与应用、收件箱降级为 pending episode（含 JSON 收件箱保留 findings）、`--if-idle` 跳过与运行、提案拒绝、自动应用阈值与保护目标、重复/失效/超期提案清理、重复/近重复 add 拦截、LLM 置信度/缓存集成、归档后默认检索不可见但历史保留。
+- `llm.test.ts`：`agent` 模式 OpenCode JSONC provider/会话模型/本地凭据解析与缺失回退；`env` 模式环境变量与手动表单优先级；`describeLlmEnvConfig` 状态不含密钥；macOS 临时钥匙串读写/回读/删除及回退环境变量；`config.json` 不包含 API Key。
 - `bundle-graph.test.ts`：导出/导入往返、导入再次脱敏并合并 findings、merge 跳过未变更、replace 清空旧记录；图节点/边（supersede 边、标签星团 ≥2、会话星团、私密掩码与排除）。
 - `auto.test.ts`：显式线索抽取（跳过问句/普通任务指令）、会话捕获（脱敏、去重、摘要 supersede 链、空会话跳过）、本地召回（相关命中、私密/已取代/归档过滤、exclude、预算截断、捕获内容可被 FTS 检索）。

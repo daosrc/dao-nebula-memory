@@ -1,4 +1,4 @@
-# Dao Nebula Memory · Rice Long-Term Memory Cloud
+# Dao Nebula Memory · Dao Long-Term Memory Cloud
 
 [简体中文](README.md) | **English**
 
@@ -9,11 +9,11 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 - **File-first, travels with the repo**: writes go to `<repo>/.dao-nebula/` by default. The canonical data is `records/<id>.md` (YAML frontmatter + Markdown) and `journal/YYYY-MM.jsonl` (append-only event log); `index.sqlite` and `cache/` are disposable derivatives that can be rebuilt at any time.
 - **Preserves time**: outdated conclusions are `supersede`d instead of physically overwritten. Old records stay in place with `superseded_by` / `valid_to`, so you can inspect the full evolution chain and replay "what was true at a given point in time".
 - **One redaction gate**: every write path — CLI, MCP, inbox, bundle import, proposal application, and automatic capture — passes through the same redaction gate. Secrets and tokens never hit disk; `sensitivity: private` records are excluded from search, startup context, and LLM summaries by default.
-- **Safe auto-apply, human review for exceptions**: TTL archiving, inbox summarization, heuristic deduplication, LLM proposals, profile refresh, and index rebuild all happen in `consolidate`. With the default `autoApply=true`, high-confidence low-risk proposals are applied automatically and duplicate, stale, or expired (>14 days) proposals are cleaned up; only pinned, private, highest-importance, low-confidence items and low-confidence writes stay in the review queue.
+- **Safe auto-apply, human review for exceptions**: TTL archiving, inbox summarization, heuristic deduplication, LLM proposals, profile refresh, and index rebuild all happen in `consolidate`. With the default `autoApply=true`, high-confidence low-risk proposals are applied automatically and duplicate, stale, or expired (>14 days) proposals are cleaned up; only pinned, private, highest-importance, low-confidence, or manual-origin items/proposals stay in the review queue.
 - **3D galaxy view**: a zero-build Canvas 2D management UI. Memory records sit in a 3D spiral galaxy; node size = importance, color = kind. Tag clusters, session trajectories, and pink supersede chains are visualized, with rotation/zoom, relation-focused highlighting, filtering, search highlighting, timeline replay, and detail actions.
 - **On-demand, not bound to conversations**: memories are not force-injected into every conversation. CLI, MCP tools, idle jobs, or the optional automatic memory plugin read and write them when needed. MCP tools use the `dao_nebula_*` namespace and can coexist with other MCP servers such as `agentmemory`.
 - **Low-cost automatic memory (OpenCode plugin)**: on session idle/compact/delete, **local rules** capture explicit persistent conventions and maintain one session digest; on each prompt, a local recall runs and only injects a small snippet when there is a hit (default budget 240 tokens, at most 3 records). Capture and recall call no LLM; auto-consolidation runs `dn consolidate` and follows `llmMode`. The plugin does not start a web service.
-- **Portable, few dependencies**: no external services are required; the only optional external dependency is any OpenAI-compatible LLM API, selected via `llmMode` (default `agent` reuses the current agent model and local credentials at runtime; `env` reads environment variables). Exchange bundles (`manifest.json + records.jsonl + journal.jsonl`) can migrate memories without this tool.
+- **Portable, few dependencies**: no external services are required; the only optional external dependency is any OpenAI-compatible LLM API, selected via `llmMode` (default `agent` reuses the current agent model and local credentials at runtime; `env` lets you fill Base URL / API Key / model in the dashboard Settings form, with the API key stored only in the macOS system keychain, or fall back to `DAO_NEBULA_LLM_*` environment variables). Exchange bundles (`manifest.json + records.jsonl + journal.jsonl`) can migrate memories without this tool.
 
 > A deeper architecture reference (in Chinese) is available at [`docs/architecture.md`](docs/architecture.md). The zero-build landing page source lives in [`site/`](site/README.md) (deploy workflow: `.github/workflows/pages.yml`).
 
@@ -157,7 +157,6 @@ dn import <dir> [--mode merge|replace] [--global]
 dn redact check [text...] [--stdin]
 dn profile [--scope all|project|global] [--json]
 dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env | set autoApply true|false]
-dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env]
 dn status [--json]
 dn ui [--port 4173] [--no-open] [--global]
 dn mcp-config [--v1] [--quiet]
@@ -291,6 +290,7 @@ dn ui --global        # Global store only
 - **Review (待审核)**: exception proposals left after auto-apply (`merge` / `supersede` / `add` / `archive`, showing payload, confidence, and reason) plus low-confidence pending records; one-click apply or reject.
 - **Journal (整合记录)**: journal event stream from the selected stores (`add` / `supersede` / `archive` / `approve` / `pin` / `proposal_apply` / `proposal_reject` / `import` …), newest first.
 - **Consolidate button**: runs the same logic as `dn consolidate` and reports results (new proposals, auto-applied, auto-rejected, pending review); if items still await review, it switches to the review view.
+- **Settings (⚙)**: switch `llmMode` (`agent` / `env`) and auto-apply `autoApply`; choosing `env` reveals the Base URL, API Key, and model form, which is saved only when you click "Save and apply" or press Enter. Base URL must be an `http(s)://` address without a username or password; the API key is never prefilled or echoed back — leave it blank to keep the stored value, or enter a new one to overwrite the macOS system keychain entry.
 
 #### Galaxy interactions
 
@@ -316,6 +316,8 @@ GET  /api/proposals?store=
 POST /api/proposals/:id/action            # {action: approve|reject, reason?}
 POST /api/consolidate?store=              # consolidate the selected stores now
 GET  /api/journal?store=&limit=
+GET  /api/settings[?llmMode=agent|env]    # config / llm status / llmEnv form state (no key); ?llmMode= previews only
+POST /api/settings                        # {llmMode?, autoApply?, llmEnv?: {baseUrl, model, apiKey?}}; env form save, response omits the key
 ```
 
 `store=` values: `project` (current project store), `global` (global store), `project:<repo>/.dao-nebula` (another registered project; URL-encode the value; the `key` field in the catalog is the full value), and `all` (all existing stores). The legacy `scope=project|global|all` parameter remains supported.
@@ -364,7 +366,7 @@ dn scheduler uninstall
 
 ### LLM Consolidation and Source Selection
 
-LLM source is controlled by `llmMode` in `~/.dao-nebula/config.json` (default `agent`). The config stores only the mode, Base URL, and model name, never the API key. In `agent` mode each consolidation reads (read-only) the current OpenCode session model, the provider/baseURL from `opencode.json`, and local credentials (`opencode.db` / `auth.json`) into process memory only. In `env` mode, values saved from the dashboard Settings form take precedence (the API key lives only in the macOS system keychain); unsaved fields fall back to the environment variables below. If neither resolves, everything still works; consolidation degrades to structural + heuristic processing.
+LLM source is controlled by `llmMode` in `~/.dao-nebula/config.json` (default `agent`). The config stores only non-sensitive fields such as the mode, `llmEnvBaseUrl`, and `llmEnvModel`, never the API key. In `agent` mode each consolidation reads (read-only) the current OpenCode session model, the provider/baseURL from `opencode.json`, and local credentials (`opencode.db` / `auth.json`) into process memory only. In `env` mode, values saved from the dashboard Settings form take precedence (Base URL/model are written to `config.json`, and the API key lives only in the macOS system keychain); unsaved fields fall back to the environment variables below. If neither resolves, everything still works; consolidation degrades to structural + heuristic processing.
 
 ```bash
 dn config set llmMode agent   # default: reuse the current agent model and credentials at runtime, never written to disk
@@ -707,6 +709,7 @@ If pnpm reports that `esbuild`'s build script is not approved, run `pnpm approve
 | `redact.test.ts` | Common token prefixes, JWT/Bearer/URL credentials/private keys/assignments, high-entropy strings; no false positives on Chinese, type annotations, variable names, git SHAs, ULIDs, paths, ids; `redactFields` counts |
 | `store.test.ts` | add/read/supersede/history/asOf, field inheritance, short Chinese query fallback, FTS English queries, approve/reject/archive/pin, write redaction, startup context budget, project/global store isolation and combined search |
 | `consolidate.test.ts` | TTL archiving, heuristic merge proposals and manual/auto application, inbox fallback, JSON inbox preserving findings, `--if-idle` skip and run, proposal rejection, auto-apply thresholds and protected targets, duplicate/stale/expired proposal cleanup, duplicate/near-duplicate add rejection, LLM confidence/cache integration, archived records hidden from default search but preserved in history |
+| `llm.test.ts` | `agent` mode OpenCode JSONC provider/session model/local credential resolution and missing fallbacks; `env` mode env-var vs manual-form precedence; `describeLlmEnvConfig` never exposes the key; macOS temp keychain read/write/readback/delete and env fallback; no API key in `config.json` |
 | `bundle-graph.test.ts` | Export/import round trip, re-redaction on import with merged findings, merge skipping unchanged records, replace clearing old records, graph nodes/edges (supersede edges, tag hubs ≥2, session hubs, private masking and exclusion) |
 | `auto.test.ts` | Explicit cue extraction (skips questions/ordinary task instructions), session capture (redaction, dedupe, digest supersede chain, empty session skip), local recall (hits, private/superseded/archived filtering, exclude, budget truncation, captured content searchable via FTS) |
 

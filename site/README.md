@@ -1,6 +1,6 @@
 # Dao Nebula Memory 宣传站点
 
-零构建的静态双语站点，源码全部在 `site/`（中文首页 `index.html`，英文版 `en/index.html`），可直接托管在任意静态服务器或 GitHub Pages。页面节奏参考 memorybear.ai，但所有功能描述与数字都来自本仓库的真实实现和 `dao-graph-test` 测试库。页眉的语言切换在桌面端直接显示，窄屏下收进导航菜单；两版共用同一套样式、脚本与星云渲染器，仅文案和少量界面提示按页面 `lang` 属性区分。
+零构建的静态双语站点，源码全部在 `site/`（中文首页 `index.html`，英文版 `en/index.html`），可直接托管在任意静态服务器或 GitHub Pages。页面节奏参考 memorybear.ai，但所有功能描述与数字都来自本仓库的真实实现和 `dao-graph-test` 测试库。品牌副标题统一为 `Dao 长期记忆云` / `Dao Long-Term Memory Cloud`，演示数据来源统一标注为 `dao-graph-test`（首屏 HUD 为 `数据 · dao-graph-test` / `DATA · dao-graph-test`）。页眉的语言切换在桌面端直接显示，窄屏下收进导航菜单；两版共用同一套样式、脚本与星云渲染器，仅文案和少量界面提示按页面 `lang` 属性区分。
 
 ## 本地预览
 

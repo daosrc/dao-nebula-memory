@@ -83,6 +83,18 @@ function setupAgentDir(opts: { credential?: string | null } = {}): { configDir: 
   return { configDir, dataDir, dbFile };
 }
 
+test('config autoApply defaults to true, persists boolean, and falls back on invalid values', () => {
+  process.env.DAO_NEBULA_GLOBAL_DIR = tempDir('nebula-llm-global-');
+  const configFile = path.join(process.env.DAO_NEBULA_GLOBAL_DIR, 'config.json');
+  assert.equal(readConfig().autoApply, true);
+  assert.equal(writeConfig({ autoApply: false }).autoApply, false);
+  assert.equal(readConfig().autoApply, false);
+  fs.writeFileSync(configFile, JSON.stringify({ autoApply: 'nope' }), 'utf8');
+  assert.equal(readConfig().autoApply, true);
+  writeConfig({ autoApply: true });
+  assert.equal(readConfig().autoApply, true);
+});
+
 test('llmMode config defaults to agent, persists env, and rejects unknown values', () => {
   process.env.DAO_NEBULA_GLOBAL_DIR = tempDir('nebula-llm-global-');
   const configFile = path.join(process.env.DAO_NEBULA_GLOBAL_DIR, 'config.json');

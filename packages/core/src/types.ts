@@ -62,6 +62,8 @@ export interface Proposal {
   created_at: string;
   reason: string;
   origin: 'heuristic' | 'llm' | 'manual';
+  /** 0..1；用于自动应用决策，启发式提案视为 1，旧提案缺省按保守值处理。 */
+  confidence?: number;
   status: 'pending';
   payload: Record<string, unknown>;
 }

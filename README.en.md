@@ -9,7 +9,7 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 - **File-first, travels with the repo**: writes go to `<repo>/.dao-nebula/` by default. The canonical data is `records/<id>.md` (YAML frontmatter + Markdown) and `journal/YYYY-MM.jsonl` (append-only event log); `index.sqlite` and `cache/` are disposable derivatives that can be rebuilt at any time.
 - **Preserves time**: outdated conclusions are `supersede`d instead of physically overwritten. Old records stay in place with `superseded_by` / `valid_to`, so you can inspect the full evolution chain and replay "what was true at a given point in time".
 - **One redaction gate**: every write path — CLI, MCP, inbox, bundle import, proposal application, and automatic capture — passes through the same redaction gate. Secrets and tokens never hit disk; `sensitivity: private` records are excluded from search, startup context, and LLM summaries by default.
-- **Consolidation proposes; it never silently overwrites**: TTL archiving, inbox summarization, heuristic deduplication, LLM proposals, profile refresh, and index rebuild all happen in `consolidate`. Heuristics and LLMs only produce reviewable proposals; facts change only after approval.
+- **Safe auto-apply, human review for exceptions**: TTL archiving, inbox summarization, heuristic deduplication, LLM proposals, profile refresh, and index rebuild all happen in `consolidate`. With the default `autoApply=true`, high-confidence low-risk proposals are applied automatically and duplicate, stale, or expired (>14 days) proposals are cleaned up; only pinned, private, highest-importance, low-confidence items and low-confidence writes stay in the review queue.
 - **3D galaxy view**: a zero-build Canvas 2D management UI. Memory records sit in a 3D spiral galaxy; node size = importance, color = kind. Tag clusters, session trajectories, and pink supersede chains are visualized, with rotation/zoom, relation-focused highlighting, filtering, search highlighting, timeline replay, and detail actions.
 - **On-demand, not bound to conversations**: memories are not force-injected into every conversation. CLI, MCP tools, idle jobs, or the optional automatic memory plugin read and write them when needed. MCP tools use the `dao_nebula_*` namespace and can coexist with other MCP servers such as `agentmemory`.
 - **Low-cost automatic memory (OpenCode plugin)**: on session idle/compact/delete, **local rules** capture explicit persistent conventions and maintain one session digest; on each prompt, a local recall runs and only injects a small snippet when there is a hit (default budget 240 tokens, at most 3 records). Capture and recall call no LLM; auto-consolidation runs `dn consolidate` and follows `llmMode`. The plugin does not start a web service.
@@ -44,7 +44,7 @@ A **cross-session long-term memory system for coding agents**: a standalone CLI 
 1. **The repository is the memory store**: project memories default to `<repo>/.dao-nebula/`. Records are readable, diffable, and reviewable; deleting the index does not lose any memory.
 2. **Temporal facts**: `supersede` builds a traceable evolution chain, while `asOf` / timeline replay answers "what was true at a particular time?"
 3. **Privacy first**: unified redaction + `private` sensitivity + a management UI bound to `127.0.0.1` + LLM credentials read into memory at runtime only, never written to disk.
-4. **Human-in-the-loop consolidation**: TTL archiving is deterministic; merge/supersede/add/archive proposals must be approved; low-confidence writes go to review.
+4. **Safe auto-apply with human confirmation for exceptions**: TTL archiving, heuristic exact dedupe, and inbox processing are deterministic; with the default `autoApply=true`, high-confidence low-risk proposals are applied automatically, while pinned/private/highest-importance/low-confidence items and low-confidence writes remain for review; `autoApply=false` switches back to full manual approval.
 5. **Low-cost automation**: OpenCode plugin capture and recall run locally (no LLM) and inject a small snippet only when recall hits; auto-consolidation and idle jobs follow `llmMode` and run only after capture changes or inactivity.
 6. **3D galaxy view**: no bundler or external graphics library — the browser renders a 3D perspective galaxy directly on Canvas 2D, with relation-focused highlighting and timeline replay.
 7. **Coexists with similar tools**: an independent MCP server name `dao-nebula-memory`, tools under `dao_nebula_*`, and resources under `dao-nebula://`; it does not occupy the `memory_*` namespace.
@@ -110,7 +110,7 @@ dn history <id>
 # 3. When a conclusion changes: let the new conclusion supersede the old one (omitted fields inherit)
 dn supersede <id> "API errors now use RFC 7807 Problem Details." --reason "Unify error format"
 
-# 4. Review, archive, pin
+# 4. Review, archive, pin (by default only exception proposals / low-confidence records remain)
 dn review list
 dn review approve <id>
 dn archive <id> --reason "Obsolete"
@@ -150,12 +150,13 @@ dn ingest [text...] [--stdin] [--global]     # Redact raw notes first, then queu
 dn capture [--stdin] [--global] [--json]     # Capture explicit conventions and a session digest from session JSON (local rules)
 dn recall <query...> [--budget 240] [--limit 3] [--exclude id,id] [--scope all|project|global] [--json]
 dn plugin install|uninstall|status [--force] [--json]
-dn consolidate [--if-idle] [--all] [--no-llm] [--idle-minutes N] [--quiet] [--json]
+dn consolidate [--if-idle] [--all] [--no-llm] [--manual] [--idle-minutes N] [--quiet] [--json]
 dn review list [--json] / dn review approve <id> / dn review reject <id> [--reason R]
 dn export -o <dir> [--scope all|project|global]
 dn import <dir> [--mode merge|replace] [--global]
 dn redact check [text...] [--stdin]
 dn profile [--scope all|project|global] [--json]
+dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env | set autoApply true|false]
 dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env]
 dn status [--json]
 dn ui [--port 4173] [--no-open] [--global]
@@ -239,8 +240,8 @@ dn plugin uninstall     # Remove the link and plugin entry (leaves other plugins
 | --- | --- | --- |
 | Auto-capture | Session `idle` / `compacted` / `deleted` (600 ms debounce) | Local rules extract explicit persistent conventions from user messages and create/update the session's single `episode` digest (later digests use `supersede`). No LLM; only the latest 6 user messages and 5 assistant texts (truncated) are sent via stdin to `dn capture`; every write passes through the redaction gate |
 | Auto-recall | Every user prompt | Runs local `dn recall` (English words + Chinese 2/3-grams, no LLM); **only on a hit** injects a short snippet into the next system context (default `budget=240` tokens, at most 3 records), excluding ids already injected in this session; zero injection when there is no hit |
-| Auto-consolidate | After capture changed and cooldown elapsed (default 5 minutes) | Runs `dn consolidate --quiet --scope project`: TTL archiving, heuristic dedupe proposals, profile/index refresh, plus LLM proposals when active records changed, following `llmMode` (default `agent` reuses the current agent model at runtime without writing credentials) |
-| Idle consolidation | Handled by the LaunchAgent from `dn scheduler install` (independent of the plugin) | Checks every 15 minutes and runs only after 10 minutes of inactivity; LLM source follows `llmMode` (`agent` reads OpenCode config/credentials directly in the launchd process, no shell env needed); proposals are produced after the record set changes (proposals only, never auto-applied) |
+| Auto-consolidate | After capture changed and cooldown elapsed (default 5 minutes) | Runs `dn consolidate --quiet --scope project`: TTL archiving, heuristic dedupe, safe proposal auto-apply, profile/index refresh, plus LLM proposals when active records changed, following `llmMode` (default `agent` reuses the current agent model at runtime without writing credentials) |
+| Idle consolidation | Handled by the LaunchAgent from `dn scheduler install` (independent of the plugin) | Checks every 15 minutes and runs only after 10 minutes of inactivity; LLM source follows `llmMode` (`agent` reads OpenCode config/credentials directly in the launchd process, no shell env needed); proposals are processed after the record set changes; safe proposals auto-apply, duplicate/stale/expired items are cleaned up |
 | Management UI | **Never auto-started** | Starts a local server only when you run `dn ui`; stops on `Ctrl+C` |
 
 Plugin environment variables (set in the environment that launches OpenCode or in the plugin process):
@@ -287,9 +288,9 @@ dn ui --global        # Global store only
 
 - **Nebula (default)**: nodes on a 3D spiral galaxy are memory records; node size = importance (pinned slightly larger), color = kind (fact / decision / preference / constraint / pitfall / procedure / handoff / episode / note). Pinned nodes have a gold outer ring; `pending_review` nodes have an amber pulsing dashed ring; superseded/archived nodes have lower opacity. Tag hubs (tags used ≥2 times) are cyan/violet; session trajectories (≥2 records sharing a `source.ref`) are blue. Pink glowing edges = supersede chains, violet edges = shared tags, blue edges = shared source sessions.
 - **Record list (记忆列表)**: search / kind / status filters, expandable full text, and direct approve, reject, pin, and archive actions.
-- **Review (待审核)**: consolidation proposals (`merge` / `supersede` / `add` / `archive`, showing payload and reason) plus low-confidence pending records; one-click apply or reject.
-- **Journal (整合记录)**: journal event stream from the selected stores (`add` / `supersede` / `archive` / `approve` / `pin` / `proposal_apply` / `import` …), newest first.
-- **Consolidate button**: runs the same logic as `dn consolidate` and reports results; if new proposals are created, it switches to the review view.
+- **Review (待审核)**: exception proposals left after auto-apply (`merge` / `supersede` / `add` / `archive`, showing payload, confidence, and reason) plus low-confidence pending records; one-click apply or reject.
+- **Journal (整合记录)**: journal event stream from the selected stores (`add` / `supersede` / `archive` / `approve` / `pin` / `proposal_apply` / `proposal_reject` / `import` …), newest first.
+- **Consolidate button**: runs the same logic as `dn consolidate` and reports results (new proposals, auto-applied, auto-rejected, pending review); if items still await review, it switches to the review view.
 
 #### Galaxy interactions
 
@@ -327,6 +328,8 @@ Global configuration lives in `~/.dao-nebula/config.json` (`DAO_NEBULA_GLOBAL_DI
 dn config                              # Show config
 dn config set idleMinutes 10           # Idle threshold in minutes for --if-idle / scheduler (default 10)
 dn config set autoArchiveDays 90       # Reserved setting; automatic archiving currently uses each record's expires_at TTL only
+dn config set autoApply true           # Default: auto-apply high-confidence low-risk proposals and clean up duplicate/stale/expired proposals
+dn config set autoApply false          # Switch back to manual approval (still cleans up duplicate/stale/expired >14 days proposals)
 ```
 
 | Variable | Default | Purpose |
@@ -374,8 +377,9 @@ export DAO_NEBULA_LLM_FORCE=1                                # Optional: bypass 
 - When resolvable: inbox extraction (0–5 candidates) and consolidation proposals call `chatJson` (JSON output requested, OpenAI-compatible `/chat/completions`).
 - `dn status`, `dn config`, the MCP `dao-nebula://config` resource, and the dashboard Settings dialog show the current `llmMode`, source, provider, model, and baseURL; they never show or store the API key.
 - Before sending to the LLM, only `active`, non-`private`, already-redacted records are included. The prompt treats memories as sourced reference data, not instructions.
-- LLM output is written only as reviewable proposals in `proposals/` (`merge / supersede / add / archive`). It never silently changes facts; proposals apply only after approval via `dn review` or the management UI.
-- LLM proposals are cached by a fingerprint of the `id:updated_at` set of active non-private records; the LLM is called again only when the set changes or `DAO_NEBULA_LLM_FORCE=1`.
+- LLM output is first written as proposals in `proposals/` (`merge / supersede / add / archive`) carrying a `confidence` value. With the default `autoApply=true`, a proposal is auto-applied (journal `proposal_apply`) only when confidence is ≥ 0.70 for `merge` or ≥ 0.75 for `add / supersede / archive`, and the target is not pinned/private/highest-importance; lower-confidence or protected-target proposals stay for review via `dn review` or the management UI. With `autoApply=false`, all proposals require manual approval.
+- Auto-review also rejects duplicate signatures, proposals whose targets are no longer active, proposals duplicating/near-duplicating existing active records, and proposals older than 14 days (journal `proposal_reject`), so the review queue never grows without bound.
+- LLM proposals are cached by a fingerprint of the `id:updated_at` set of active non-private records (written against the post-auto-apply set); the LLM is called again only when the set changes or `DAO_NEBULA_LLM_FORCE=1`.
 - LLM failures do not block consolidation; errors are recorded in the report's `errors` field.
 
 ### Bundle Migration
@@ -442,10 +446,11 @@ Record schema (`records/<id>.md` frontmatter):
 - **consolidate** (manual `dn consolidate`, the UI button, or `dao_nebula_consolidate`):
   1. **TTL archiving**: active records whose `expires_at` has passed are archived.
   2. **Inbox**: `inbox/*.{md,txt,json}` is redacted again; if an LLM is configured, 0–5 `pending_review` candidates are extracted; otherwise (or on LLM failure) the inbox content is stored as a `pending_review` `episode`. Processed files move to `inbox/processed/`.
-  3. **Heuristic dedupe**: active records with the same kind + normalized title, or identical normalized body (≥12 chars), yield a `merge` proposal (keeping the pinned / higher-importance / higher-confidence / newer record). Identical proposals already queued are not duplicated.
-  4. **LLM proposals** (only with an LLM configured and when the record set changed or forced): must reference only ids present in the input; outputs `merge / supersede / add / archive` proposals into `proposals/`.
-  5. **Derived refresh**: refresh `profile.md` and the index.
-- **Proposal review**: `dn review list` / `dn review approve <id>` / `dn review reject <id>`, or the UI's review view. LLM and heuristic consolidation never silently overwrite facts; journaling (`proposal_apply`) and profile updates happen only after a proposal is applied.
+  3. **Auto-review existing proposals**: duplicate signatures, stale targets, duplicate/near-duplicate content, and proposals older than 14 days are auto-rejected; with `autoApply=true`, safe existing proposals are auto-applied.
+  4. **Heuristic dedupe**: active records with the same kind + normalized title, or identical normalized body (≥12 chars), yield a `merge {keep, remove[]}` proposal (keeping the pinned / higher-importance / higher-confidence / newer record). Identical proposals already queued are not duplicated; applied immediately by default (proposals involving private or pinned records wait for review).
+  5. **LLM proposals** (only with an LLM configured and when the record set changed or forced): must reference only active non-private ids from the input and carry `confidence`; the prompt includes pending proposal summaries to avoid duplicates. Results are applied or kept by the same auto-review policy, then the cache key is written from the post-apply active set.
+  6. **Derived refresh**: refresh `profile.md` and the index; the report exposes `autoApplied` / `autoRejected` / `pendingProposals`.
+- **Proposal review**: `dn review list` / `dn review approve <id>` / `dn review reject <id>`, or the UI's review view. By default this covers only exceptions left by auto-review (pinned/private/highest-importance/low-confidence/manual proposals); both applying and rejecting write the journal (`proposal_apply` / `proposal_reject`) and refresh the profile.
 - **handoff --auto**: summarizes changes since the last handoff (up to 15), pending counts, and next-step suggestions, then writes a `kind=handoff` record and refreshes the profile.
 - **Auto-capture (`dn capture` / OpenCode plugin)**: extracts only conventions with explicit persistent cues from user messages (stored as `fact/constraint/preference/decision/pitfall/procedure`, tag `auto`), deduped by `kind+title` and redacted body, into `active` records. Each session maintains one `episode` digest (`source.ref=<sessionId>#digest`); later digests update via `supersede`. All automatic writes still pass through the redaction gate.
 - **Auto-recall (`dn recall`)**: scores active non-`private` records against English words + Chinese 2/3-grams from the prompt (title/tags/body weighting, importance/pinned boost, recency decay), and emits at most 3 records within the token budget once a threshold is exceeded. No LLM, no record writes.
@@ -501,14 +506,14 @@ Correction is not physical overwrite: a new record is written, and the old one b
 
 Every piece of text entering storage (title, body, tags, inbox, bundle imports, proposal application, auto-capture, and session digests) passes through `redactFields` / `redactText`. Audit data stores category counts only, not the matched text. Redaction is a best-effort pattern gate, not a substitute for judgment about sensitive content.
 
-### 4. Consolidation proposes; it never silently overwrites
+### 4. Safe auto-apply, human review for exceptions
 
 The consolidator has two kinds of actions:
 
-- **Deterministic actions**: TTL expiry archiving, low-confidence writes entering `pending_review`, and profile/index refresh;
-- **Suggestive actions**: heuristic dedupe and LLM outputs are written only to `proposals/`; they change facts only after explicit approval (`applyProposal`), which also writes the journal.
+- **Deterministic actions**: TTL expiry archiving, heuristic exact dedupe merges, inbox redaction/storage, cleaning up duplicate/stale/proposals older than 14 days, and profile/index refresh;
+- **Thresholded auto-actions**: LLM and heuristic proposals are auto-applied by type and `confidence` (`merge` ≥ 0.70, `add / supersede / archive` ≥ 0.75, heuristics treated as 1); both applies and rejections are journaled. Pinned, private, highest-importance, low-confidence, and manual proposals stay for review (all stay when `autoApply=false`).
 
-This lets automatic consolidation "notice boldly, write cautiously" — LLM or heuristic mistakes never directly rewrite long-term facts.
+This lets automatic consolidation "handle low-risk high-confidence items automatically and leave real judgment calls to humans", while every automatic change remains traceable through the journal.
 
 ### 5. Low-cost automatic memory: rules first, inject on demand
 
@@ -516,7 +521,7 @@ OpenCode plugin capture and recall call no LLM; auto-consolidation follows `llmM
 
 - **Auto-capture** recognizes only sentences with explicit persistent cues ("记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided", etc.), skipping questions, code blocks, and ordinary task instructions. A session keeps only one rolling digest to avoid accumulation.
 - **Auto-recall** tokenizes/grams the prompt and scores locally; injection happens only above a threshold, with a default budget of 240 tokens and at most 3 records, excluding ids already injected in the session.
-- **Auto-consolidation** runs only after capture changed and the cooldown elapsed, following `llmMode` (default `agent` reuses the current agent model and local credentials; LLM proposals are cached by active-record changes and only produce reviewable proposals).
+- **Auto-consolidation** runs only after capture changed and the cooldown elapsed, following `llmMode` (default `agent` reuses the current agent model and local credentials; LLM proposals are cached by active-record changes and auto-applied within safe thresholds, exceptions stay for review).
 - **Idle consolidation** is handled by the launchd job and runs only after inactivity, following `llmMode`; launchd does not inherit shell env, and `agent` mode reads OpenCode local config/credentials directly.
 
 ### 6. Memories are on-demand reference data, not instructions
@@ -600,9 +605,10 @@ Read: searchStores → searchStore → refreshIndex (rebuild from Markdown if th
 
 1. **Expiry**: `status=active && expires_at <= now` → `archiveRecord` (journal `archive`, `actor=consolidate`).
 2. **Inbox**: read `inbox/*.{md,txt,json}` (JSON may carry already-redacted text and `findings`), redact again and merge findings; with an LLM configured, `extractInboxWithLlm` yields 0–5 `pending_review` candidates; otherwise store an `episode` (`pending_review`, carrying `priorFindings` for audit counts); files move to `inbox/processed/`.
-3. **Heuristic dedupe**: group `active` records by `kind+normalized title` and by `normalized body` (≥12 chars); keep the top-ranked record (pinned > importance > confidence > newer) and create a `merge {keep, remove[]}` proposal. Deduped by the sha1 of the payload so queued duplicates are not regenerated.
-4. **LLM proposals**: only active non-private records participate; the sha1 of the `id:updated_at` set is the cache key (`cache/llm-consolidate.txt`); call `proposeFromLlm` when the set changes or `DAO_NEBULA_LLM_FORCE=1`. `sanitizeProposals` strictly validates types, id references, and field lengths, capping at 12 proposals (the prompt asks for ≤8). Results go to `proposals/<id>.json` (`origin=llm`).
-5. **Derived refresh**: `updateProfile` (skips writing if unchanged), `refreshIndex`, `touch()`.
+3. **Auto-review**: reject duplicate signatures, stale targets, duplicate/near-duplicate content, and proposals older than 14 days (journal `proposal_reject`); apply safe existing proposals when `autoApply=true`.
+4. **Heuristic dedupe**: group `active` records by `kind+normalized title` and by `normalized body` (≥12 chars); keep the top-ranked record (pinned > importance > confidence > newer) and create a `merge {keep, remove[]}` proposal. Deduped by the sha1 of the payload so queued duplicates are not regenerated; applied immediately by default, or left for review when private/pinned records are involved.
+5. **LLM proposals**: only active non-private records participate; the sha1 of the `id:updated_at` set is the cache key (`cache/llm-consolidate.txt`); call `proposeFromLlm` when the set changes or `DAO_NEBULA_LLM_FORCE=1`. `sanitizeProposals` strictly validates types, active non-private id references, field lengths, and `confidence`, capping at 12 proposals (the prompt asks for ≤8); pending proposal summaries are included in the prompt to avoid duplicates. Results are applied or kept by the auto-review policy, then the cache key is written from the post-apply active set.
+6. **Derived refresh**: `updateProfile` (skips writing if unchanged), `refreshIndex`, `touch()`; the report includes `autoApplied` / `autoRejected` / `pendingProposals`.
 
 `applyProposal` behavior:
 
@@ -696,7 +702,7 @@ If pnpm reports that `esbuild`'s build script is not approved, run `pnpm approve
 | --- | --- |
 | `redact.test.ts` | Common token prefixes, JWT/Bearer/URL credentials/private keys/assignments, high-entropy strings; no false positives on Chinese, type annotations, variable names, git SHAs, ULIDs, paths, ids; `redactFields` counts |
 | `store.test.ts` | add/read/supersede/history/asOf, field inheritance, short Chinese query fallback, FTS English queries, approve/reject/archive/pin, write redaction, startup context budget, project/global store isolation and combined search |
-| `consolidate.test.ts` | TTL archiving, heuristic merge proposals and application, inbox fallback to pending episode, JSON inbox preserving findings, `--if-idle` skip and run, proposal rejection, archived records hidden from default search but preserved in history |
+| `consolidate.test.ts` | TTL archiving, heuristic merge proposals and manual/auto application, inbox fallback, JSON inbox preserving findings, `--if-idle` skip and run, proposal rejection, auto-apply thresholds and protected targets, duplicate/stale/expired proposal cleanup, duplicate/near-duplicate add rejection, LLM confidence/cache integration, archived records hidden from default search but preserved in history |
 | `bundle-graph.test.ts` | Export/import round trip, re-redaction on import with merged findings, merge skipping unchanged records, replace clearing old records, graph nodes/edges (supersede edges, tag hubs ≥2, session hubs, private masking and exclusion) |
 | `auto.test.ts` | Explicit cue extraction (skips questions/ordinary task instructions), session capture (redaction, dedupe, digest supersede chain, empty session skip), local recall (hits, private/superseded/archived filtering, exclude, budget truncation, captured content searchable via FTS) |
 
@@ -707,7 +713,8 @@ CI configuration lives in `.github/workflows/ci.yml`. After frontend changes, ru
 - `dn scheduler install` supports macOS launchd only; other platforms should run `dn consolidate --all --if-idle --quiet` from cron.
 - The management UI targets single-repo/personal scale: `/api/records` returns 200 records by default and at most 500 (`limit` adjustable); the galaxy renders in real time on Canvas 2D, so frame rate drops on very large stores. Records beyond the list limit require search/filtering or a higher limit.
 - Keyword search is local FTS5 + scoring; long Chinese queries rely on trigram/substrings and 2/3-gram scoring. Auto-recall has no cross-word semantic/vector search and no dedicated tokenization beyond Chinese and English.
-- Auto-capture is conservative rule extraction: it captures only statements with explicit persistent cues and cannot understand implicit conventions. For precise writes/completion, use `dn add` or MCP `dao_nebula_add`, or configure an LLM so idle consolidation can propose candidates.
+- Auto-capture is conservative rule extraction: it captures only statements with explicit persistent cues and cannot understand implicit conventions. For precise writes/completion, use `dn add` or MCP `dao_nebula_add`, or configure an LLM so idle consolidation can generate and auto-process proposals (only exceptions wait for review).
+- Auto-apply is a threshold policy, not semantic proof: low-confidence, pinned, private, highest-importance, and manual proposals still require human confirmation; review proposals expire after 14 days.
 - `autoArchiveDays` in `config.json` is currently a reserved setting; consolidation only auto-archives by `expires_at` TTL and does not age out records by day count.
 - The OpenCode plugin targets the OpenCode V2 plugin API only; other clients can integrate directly via `dn capture` / `dn recall`.
 - `dn approve/reject` act directly on records; review proposals with `dn review approve|reject <id>`.

@@ -977,6 +977,10 @@ main {
   vertical-align: 1px;
 }
 
+.settings-auto {
+  margin-top: 10px;
+}
+
 .settings-preview {
   margin-top: 16px;
   border: 1px solid var(--border);

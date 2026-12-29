@@ -24,7 +24,7 @@ dn plugin status
 | 自动捕获 | `session.status=idle` / `session.compacted` / `session.deleted` | 本地规则抽取，不调用 LLM；只把最近 6 条用户消息与 5 条助手回复文本（截断）交给 `dn capture` |
 | 自动召回 | 每次用户 prompt 发送前 | 调用 `dn recall` 本地关键词/2–3-gram 打分；仅当有命中时向 system context 注入 ≤ `DAO_NEBULA_RECALL_BUDGET`（默认 240）tokens、≤3 条；注入过的不再重复 |
 | 自动整理 | 捕获有变化后（默认冷却 5 分钟） | `dn consolidate --quiet --scope project`：TTL、收件箱、启发式去重提案、LLM 提案（遵循 `llmMode`，仅在活跃记忆变化时调用）、画像/索引刷新 |
-| 闲时整理 | 由 `dn scheduler install` 的定时任务负责 | 仅在空闲后运行；遵循 `llmMode` 解析 LLM（`agent` 模式由 launchd 进程直接只读读取 OpenCode 配置/凭据，不依赖 shell 环境变量），只提案不自动应用 |
+| 闲时整理 | 由 `dn scheduler install` 的定时任务负责 | 仅在空闲后运行；遵循 `llmMode` 解析 LLM（`agent` 模式由 launchd 进程直接只读读取 OpenCode 配置/凭据，不依赖 shell 环境变量），自动应用安全提案并清理重复/失效/过期项，例外留在待审核 |
 | 管理页 | 不启动 | 需要时在终端运行 `dn ui`（默认仅 `127.0.0.1` 监听） |
 
 ## 环境变量

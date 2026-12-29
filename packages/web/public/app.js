@@ -445,6 +445,7 @@
                   <div class="review-card-head">
                     <span class="chip status-pending_review">提案 · ${esc(p.type)}</span>
                     <span class="chip">${esc(p.origin || 'llm')}</span>
+                    ${typeof p.confidence === 'number' ? `<span class="chip">置信度 ${esc(Number(p.confidence).toFixed(2))}</span>` : ''}
                     <span class="review-card-title">${esc(p.reason || '')}</span>
                   </div>
                   <div class="list-card-meta"><span>${esc(p.id)}</span><span>${esc(p.store || '')}</span><span>${esc(fmtDate(p.created_at))}</span></div>
@@ -544,12 +545,19 @@
   }
 
   function syncSettingsSelection(mode) {
-    $$('#settings-options .settings-option').forEach((el) => {
+    $$('#settings-options .settings-option[data-mode]').forEach((el) => {
       const active = el.dataset.mode === mode;
       el.classList.toggle('selected', active);
       const radio = el.querySelector('input[type="radio"]');
       if (radio) radio.checked = active;
     });
+  }
+
+  function syncAutoApplyToggle(enabled) {
+    const cb = $('#settings-auto-apply');
+    const row = $('#settings-auto-apply-row');
+    if (cb) cb.checked = Boolean(enabled);
+    if (row) row.classList.toggle('selected', Boolean(enabled));
   }
 
   async function previewSettings(mode) {
@@ -569,6 +577,7 @@
     try {
       const data = await api('/api/settings');
       syncSettingsSelection(data.config?.llmMode || 'agent');
+      syncAutoApplyToggle(data.config?.autoApply !== false);
       renderSettingsPreview(data.llm, false);
     } catch (err) {
       $('#settings-preview').innerHTML = `<div class="settings-preview-reason">读取失败：${esc(err.message)}</div>`;
@@ -581,16 +590,17 @@
 
   async function saveSettings() {
     const mode = selectedSettingsMode();
+    const autoApply = Boolean($('#settings-auto-apply')?.checked);
     const btn = $('#settings-save');
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      const data = await api('/api/settings', { method: 'POST', body: JSON.stringify({ llmMode: mode }) });
+      const data = await api('/api/settings', { method: 'POST', body: JSON.stringify({ llmMode: mode, autoApply }) });
       renderSettingsPreview(data.llm, false);
       toast(
-        `LLM 配置已切换为：${mode === 'agent' ? '自动读取当前 Agent 模型' : '环境变量'}${
+        `设置已保存：LLM ${mode === 'agent' ? '自动读取当前 Agent 模型' : '环境变量'}${
           data.llm?.configured ? `（${data.llm.model || data.llm.providerName || '已配置'}）` : `（当前未就绪：${data.llm?.reason || '未配置'}）`
-        }`,
+        } · 自动处理安全提案：${autoApply ? '开启' : '关闭'}`,
         data.llm?.configured ? 'success' : 'info',
         5200,
       );
@@ -704,7 +714,7 @@
       const report = await api(`/api/consolidate?store=${encodeURIComponent(state.store)}`, { method: 'POST' });
       const lines = (report.stores || []).map((s) =>
         s.ran
-          ? `${s.name}: 新提案/待审 ${s.proposed.length} · 收件箱 ${s.inboxProcessed} · 过期 ${s.expired.length} · 画像${s.profileUpdated ? '更新' : '不变'}`
+          ? `${s.name}: 新提案 ${s.proposed.length} · 自动应用 ${(s.autoApplied || []).length} · 自动清理 ${(s.autoRejected || []).length} · 待审核 ${s.pendingProposals ?? 0} · 收件箱 ${s.inboxProcessed} · 过期 ${s.expired.length}`
           : `${s.name}: 跳过（${s.skippedReason || '未运行'}）`,
       );
       const head = `✦ 整合${report.ran ? '完成' : '未运行'}${
@@ -715,7 +725,7 @@
       const errs = report.errors?.length ? `\n⚠ ${report.errors.join('\n')}` : '';
       toast(`${head}\n${lines.join('\n') || '没有可处理的记忆库'}${errs}`, report.errors?.length ? 'error' : 'success', 7500);
       await refreshAll();
-      if ((report.stores || []).some((s) => s.ran && s.proposed.length)) switchView('review');
+      if ((report.stores || []).some((s) => s.ran && s.pendingProposals > 0)) switchView('review');
     } catch (err) {
       toast(err.message, 'error');
     } finally {
@@ -749,6 +759,9 @@
     $('#settings-options').addEventListener('change', (e) => {
       const radio = e.target.closest('input[name="llmMode"]');
       if (radio) void previewSettings(radio.value);
+    });
+    $('#settings-auto-apply').addEventListener('change', (e) => {
+      syncAutoApplyToggle(e.target.checked);
     });
     $$('#settings-options .settings-option').forEach((el) => {
       el.addEventListener('click', () => {

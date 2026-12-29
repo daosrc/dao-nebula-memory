@@ -68,10 +68,11 @@ const HELP = `dn — Dao Nebula Memory CLI (v${VERSION})
   context [--budget 1500] [--scope ..]    生成会话启动上下文包
 
 审核与整合:
-  review list [--json]                    待审核的提案与记忆
+  review list [--json]                    待审核的提案与记忆（自动应用后的剩余项）
   review approve <id> / reject <id>       批准 / 拒绝
-  consolidate [--if-idle] [--all] [--no-llm] [--json]
-                                          闲时/手动整合：过期、收件箱、去重、LLM 提案、画像、索引
+  consolidate [--if-idle] [--all] [--no-llm] [--manual] [--json]
+                                          闲时/手动整合：过期、收件箱、去重、LLM 提案、自动应用、画像、索引
+                                          --manual 仅生成本次提案（仍清理重复/失效/过期项），不自动应用
   ingest [text...] [--stdin]              把原始工作记录送入收件箱（自动去敏，等待整合总结）
 
 自动记忆（捕获/召回为纯本地规则，不调用 LLM；自动整理遵循 llmMode）:
@@ -86,7 +87,7 @@ const HELP = `dn — Dao Nebula Memory CLI (v${VERSION})
   ui [--port 4173] [--no-open] [--global] 启动管理页并默认打开链接（当前位置有记忆看当前项目，否则默认全局；可切换任意已登记项目）
   mcp-config [--v1] [--quiet]             打印 MCP 配置片段（默认 OpenCode V2 的 mcp.servers 形状）
   scheduler install|uninstall|status      闲时自动整合的 launchd 定时任务
-  config [set <key> <value>]              查看/设置 idleMinutes、llmMode(agent|env) 等配置
+  config [set <key> <value>]              查看/设置 idleMinutes、llmMode(agent|env)、autoApply(true|false) 等配置
   status [--json]                         统计与运行状态
   redact check [text...] [--stdin]        检查文本中的敏感信息（仅显示类型与数量）
   profile [--scope all|project|global]    查看记忆画像（profile.md 派生视图）
@@ -299,7 +300,17 @@ function cmdReview(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void
     const items: unknown[] = [];
     for (const s of stores) {
       for (const p of s.listProposals()) {
-        items.push({ id: p.id, store: s.name, kind: 'proposal', type: p.type, reason: p.reason, origin: p.origin, created_at: p.created_at, payload: p.payload });
+        items.push({
+          id: p.id,
+          store: s.name,
+          kind: 'proposal',
+          type: p.type,
+          reason: p.reason,
+          origin: p.origin,
+          confidence: p.confidence,
+          created_at: p.created_at,
+          payload: p.payload,
+        });
       }
       for (const r of s.listRecords()) {
         if (r.status === 'pending_review') {
@@ -315,11 +326,13 @@ function cmdReview(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void
       out('没有待审核项目。');
       return;
     }
-    for (const it of items as { id: string; store: string; kind: string; type: string; reason: string; created_at: string }[]) {
-      out(`${it.id}  [${it.kind}/${it.type}]  ${it.store}  ${it.created_at.slice(0, 19).replace('T', ' ')}`);
+    for (const it of items as { id: string; store: string; kind: string; type: string; reason: string; created_at: string; confidence?: number }[]) {
+      const conf = typeof it.confidence === 'number' ? `  置信度 ${it.confidence.toFixed(2)}` : '';
+      out(`${it.id}  [${it.kind}/${it.type}]  ${it.store}  ${it.created_at.slice(0, 19).replace('T', ' ')}${conf}`);
       out(`   ${it.reason}`);
     }
     out('\n批准: dn review approve <id>    拒绝: dn review reject <id>');
+    out('提示：整合会自动应用高置信度、低风险提案；置顶/私密/最高重要度/低置信度项及低置信写入保留人工确认。');
     return;
   }
   if (sub !== 'approve' && sub !== 'reject') fail('用法: dn review list|approve|reject [id]');
@@ -439,6 +452,7 @@ async function cmdConsolidate(args: ParsedArgs, ws: ReturnType<typeof openWorksp
     stores,
     ifIdle: bool(flags, 'if-idle'),
     useLlm: !bool(flags, 'no-llm'),
+    autoApply: bool(flags, 'manual') ? false : undefined,
     actor: 'consolidate',
     idleMinutes: intFlag(flags, 'idle-minutes'),
   });
@@ -466,11 +480,19 @@ async function cmdConsolidate(args: ParsedArgs, ws: ReturnType<typeof openWorksp
     const parts = [
       `过期归档 ${s.expired.length}`,
       `收件箱 ${s.inboxProcessed}`,
-      `新提案/待审 ${s.proposed.length}`,
+      `新提案 ${s.proposed.length}`,
+      `自动应用 ${s.autoApplied.length}`,
+      `自动清理 ${s.autoRejected.length}`,
+      `待审核 ${s.pendingProposals}`,
       `画像${s.profileUpdated ? '已更新' : '无变化'}`,
     ];
     out(`- ${s.name}: ${parts.join(' · ')}`);
-    for (const id of s.proposed) out(`    → ${id}`);
+    const resolved = new Set([...s.autoApplied, ...s.autoRejected]);
+    for (const id of s.autoApplied) out(`    ✓ 自动应用 ${id}`);
+    for (const id of s.autoRejected) out(`    ✕ 自动清理 ${id}`);
+    for (const id of s.proposed) {
+      if (!resolved.has(id)) out(`    → 新提案/待审 ${id}`);
+    }
   }
   for (const e of report.errors) out(`  ! ${e}`);
 }
@@ -673,6 +695,7 @@ function cmdStatus(args: ParsedArgs, ws: ReturnType<typeof openWorkspace>): void
         : `未配置（${llm.mode === 'agent' ? '自动获取 Agent 模型' : '环境变量'}${llm.reason ? `：${llm.reason}` : ''}；使用结构化/启发式整理）`
     }`,
   );
+  out(`整合自动处理: ${ws.config.autoApply ? '开启（自动应用安全提案并清理重复/失效/过期项）' : '关闭（提案需人工批准，仍清理重复/失效/过期项）'}`);
   out(`项目库: ${ws.projectDir} ${ws.projectStore.exists ? '✓' : '未创建（首次写入时自动创建）'}`);
   out(`全局库: ${ws.globalDir} ${ws.globalStore.exists ? '✓' : '未创建（首次写入时自动创建）'}`);
   for (const s of summary) {
@@ -730,6 +753,14 @@ function cmdConfig(args: ParsedArgs): void {
     out(JSON.stringify(writeConfig({ llmMode: val }), null, 2));
     return;
   }
+  if (key === 'autoApply') {
+    const v = val.toLowerCase();
+    const truthy = ['true', '1', 'on', 'yes'];
+    const falsy = ['false', '0', 'off', 'no'];
+    if (!truthy.includes(v) && !falsy.includes(v)) fail('autoApply 只支持 true 或 false');
+    out(JSON.stringify(writeConfig({ autoApply: truthy.includes(v) }), null, 2));
+    return;
+  }
   const num = Number(val);
   if (!Number.isFinite(num)) fail('配置值需为数字');
   if (key === 'idleMinutes') {
@@ -737,7 +768,7 @@ function cmdConfig(args: ParsedArgs): void {
   } else if (key === 'autoArchiveDays') {
     out(JSON.stringify(writeConfig({ autoArchiveDays: num }), null, 2));
   } else {
-    fail(`未知配置项 ${key}（支持 idleMinutes / autoArchiveDays / llmMode）`);
+    fail(`未知配置项 ${key}（支持 idleMinutes / autoArchiveDays / llmMode / autoApply）`);
   }
 }
 

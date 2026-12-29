@@ -5,7 +5,7 @@
 1. **文件是事实源，数据库只是派生品**。规范数据是 `.dao-nebula/records/<id>.md`（YAML frontmatter + Markdown）与 `journal/YYYY-MM.jsonl`（append-only 事件日志）。删除 `index.sqlite` 与 `cache/` 不丢任何记忆，下一次整合/检索会重建。
 2. **append-only + supersede**。纠错不是物理覆盖，而是写入新记录并让旧记录 `status=superseded`、`superseded_by=<new>`、`valid_to=<ts>`。这样既保留决策演变（星云图的粉色演变链），也能回答"某个时间点当时有效的结论是什么"。
 3. **单一脱敏闸门**。所有进入存储的文本（记录标题/正文/标签、收件箱、交换包导入、提案应用）都经过 `redactFields` / `redactText`；审计信息只有类别计数。
-4. **整合只提议、不静默覆盖**。LLM 与启发式去重产出 `proposals/` 中的提案，必须经 `dn review` 或管理页由人/Agent 明确批准后才改变事实（`applyProposal`）。唯一的自动变更是确定性的：TTL 过期归档、低置信写入 `pending_review`。
+4. **安全自动处理、例外人工确认**。整合默认 `autoApply=true`：确定性动作（TTL 归档、启发式精确去重、收件箱脱敏入库、清理重复/失效/超 14 天提案、画像与索引刷新）自动执行；LLM 与启发式提案按类型与 `confidence` 阈值自动应用（`merge` ≥ 0.70，`add/supersede/archive` ≥ 0.75），应用与拒绝均写 journal。低置信写入（收件箱总结）与置顶、私密、最高重要度、低置信度、手动提案仍需经 `dn review` 或管理页人工确认；`autoApply=false` 回到全人工批准。
 5. **隐私默认收敛**。关键检索、启动上下文、LLM 提示、星云图都默认排除 `sensitivity: private`。
 6. **随仓库走、可迁移**。默认写入 `<git-root>/.dao-nebula/`；作用域只有 `project` 与 `global` 两种，写入默认 `project`。交换包 `manifest.json + records.jsonl + journal.jsonl` 使记忆可脱离本工具迁移。
 
@@ -63,9 +63,10 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 
 1. **过期**：`status=active && expires_at <= now` → `archiveRecord`（journal `archive`，`actor=consolidate`）。
 2. **收件箱**：读取 `inbox/*.{md,txt,json}`（JSON 可携带已脱敏文本与 `findings`），再脱敏并合并 findings；配置 LLM 时调用 `extractInboxWithLlm` 生成 0–5 条 `pending_review` 候选；否则存一条 `episode`（`pending_review`，带 `priorFindings` 保留审计计数）。文件移入 `inbox/processed/`。
-3. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成。
-4. **LLM 提案**：LLM 来源由 `config.json` 的 `llmMode` 决定（默认 `agent`：运行时只读读取当前 OpenCode 会话模型、provider 的 `baseURL` 与本地凭据库，密钥只在进程内存中；`env` 读取 `DAO_NEBULA_LLM_*`；`--no-llm` 强制跳过）；仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`；`sanitizeProposals` 严格校验类型与 id 引用、字段长度，最多 12 条（提示词要求 ≤8）。结果写入 `proposals/<id>.json`（`origin=llm`）。
-5. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`。
+3. **自动审核**：先清理已有提案——重复签名、目标失效、与现有记录重复/近重复、超过 14 天未处理的提案自动拒绝并写 `proposal_reject` journal；`autoApply=true` 时自动应用达标的已有提案。
+4. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成；默认立即自动应用（涉及私密或待合并记录置顶时留待审核）。
+5. **LLM 提案**：LLM 来源由 `config.json` 的 `llmMode` 决定（默认 `agent`：运行时只读读取当前 OpenCode 会话模型、provider 的 `baseURL` 与本地凭据库，密钥只在进程内存中；`env` 读取 `DAO_NEBULA_LLM_*`；`--no-llm` 强制跳过）；仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`，提示词附带 pending 提案摘要并要求输出 `confidence`、禁止重复 pending 与生成元记忆；`sanitizeProposals` 严格校验类型、active 非私密 id 引用、字段长度与 `confidence`，最多 12 条（提示词要求 ≤8）。生成后按自动审核策略应用或留存，缓存键按应用后的 active 集合写入。
+6. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`；报告新增 `autoApply`、`autoApplied`、`autoRejected`、`pendingProposals`。
 
 `applyProposal`：
 - `merge`：`remove` 中每条 → `superseded` + `superseded_by=keep` + `valid_to=now` + journal `supersede`（带 `viaProposal`）。

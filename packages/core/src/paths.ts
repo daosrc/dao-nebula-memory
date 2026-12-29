@@ -41,12 +41,15 @@ export interface NebulaConfig {
   autoArchiveDays: number;
   /** LLM 整合配置来源：agent = 运行时从当前 Agent 读取（默认，不落盘）；env = DAO_NEBULA_LLM_* 环境变量。 */
   llmMode: LlmMode;
+  /** 是否自动应用高置信度、低风险提案，并清理过期/失效/重复提案（默认 true）。 */
+  autoApply: boolean;
 }
 
 export const DEFAULT_CONFIG: NebulaConfig = {
   idleMinutes: 10,
   autoArchiveDays: 0,
   llmMode: 'agent',
+  autoApply: true,
 };
 
 export function readConfig(): NebulaConfig {
@@ -57,6 +60,7 @@ export function readConfig(): NebulaConfig {
       idleMinutes: typeof raw.idleMinutes === 'number' && raw.idleMinutes >= 0 ? raw.idleMinutes : DEFAULT_CONFIG.idleMinutes,
       autoArchiveDays: typeof raw.autoArchiveDays === 'number' ? raw.autoArchiveDays : DEFAULT_CONFIG.autoArchiveDays,
       llmMode: raw.llmMode === 'env' ? 'env' : 'agent',
+      autoApply: typeof raw.autoApply === 'boolean' ? raw.autoApply : DEFAULT_CONFIG.autoApply,
     };
   } catch {
     return { ...DEFAULT_CONFIG };

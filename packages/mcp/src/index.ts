@@ -372,7 +372,7 @@ function createServer(): McpServer {
     {
       title: 'Run memory consolidation',
       description:
-        '在需要整理记忆时运行整合：过期归档、收件箱总结、启发式去重、LLM 提案（如已配置）、刷新画像与索引。LLM 与低置信结果进入待审核，不会静默覆盖；闲时定时任务也会运行同样逻辑。',
+        '在需要整理记忆时运行整合：过期归档、收件箱总结、启发式去重、LLM 提案（如已配置）、自动应用安全提案、刷新画像与索引。默认自动应用高置信度低风险提案并清理重复/失效/过期项；置顶、私密、最高重要度或低置信度项仍留在待审核。闲时定时任务也会运行同样逻辑。',
       inputSchema: z.object({
         ifIdle: z.boolean().optional().describe('仅当距上次记忆活动超过阈值时执行'),
         useLlm: z.boolean().optional().describe('设为 false 则只做结构化/启发式整理'),

@@ -188,8 +188,8 @@
             </article>
             <article class="feature-card glass">
               <div class="feature-icon amber">◎</div>
-              <h3>Consolidation proposes · Humans stay in the loop</h3>
-              <p>TTL archiving is deterministic; heuristic dedupe and LLM output only create proposals for review. Nothing changes until approved, then the result is written to the journal—never a silent rewrite of long-term facts.</p>
+              <h3>Safe auto-apply · Humans for exceptions</h3>
+              <p>TTL archiving, heuristic dedupe, and inbox handling run automatically. By default low-risk proposals apply within confidence thresholds and duplicate, stale, or expired proposals are cleaned up; every apply/reject is journaled. Only pinned, private, highest-importance, and low-confidence items stay for review.</p>
               <div class="feature-tags"><span>merge / supersede</span><span>add / archive</span></div>
             </article>
             <article class="feature-card glass">
@@ -214,7 +214,7 @@
           <div class="section-head">
             <span class="kicker">03 · HOW IT WORKS</span>
             <h2>From one session to the next action</h2>
-            <p>Capture, storage, recall, and consolidation form a loop. Every step is deliberately conservative: redact first, inject only on a hit, and let consolidation propose rather than overwrite.</p>
+            <p>Capture, storage, recall, and consolidation form a loop. Every step is deliberately conservative: redact first, inject only on a hit, and let consolidation auto-apply only high-confidence low-risk items.</p>
           </div>
           <ol class="workflow-grid">
             <li class="workflow-step glass">
@@ -238,7 +238,7 @@
             <li class="workflow-step glass">
               <div class="step-head"><span class="step-num">04</span><span class="step-icon amber">✦</span></div>
               <h3>Consolidate</h3>
-              <p>Expiry archiving, inbox summaries, heuristic dedupe, optional LLM proposals, and profile refresh all run in <code>consolidate</code>. Proposals wait for review; facts change only after approval.</p>
+              <p>Expiry archiving, inbox summaries, heuristic dedupe, optional LLM proposals, safe auto-apply, and profile refresh all run in <code>consolidate</code>. Low-risk high-confidence items take effect automatically; exception proposals wait for review.</p>
               <code class="step-code">dn consolidate</code>
             </li>
           </ol>
@@ -255,7 +255,7 @@
             <ul class="check-list">
               <li><strong>Auto-capture</strong>: recognizes only sentences with explicit persistence cues (remember / from now on / we decided / 记住 / 以后都…), skipping questions, <code>/</code> commands, code blocks, and ordinary task instructions.</li>
               <li><strong>Auto-recall</strong>: scores each prompt locally; injects nothing when there is no hit; excludes IDs already injected in this session; handles mixed Chinese/English prompts.</li>
-              <li><strong>Auto-consolidation</strong>: after captures change and a 5-minute cooldown passes, runs <code>dn consolidate --quiet --scope project</code> and produces reviewable proposals according to <code>llmMode</code>.</li>
+              <li><strong>Auto-consolidation</strong>: after captures change and a 5-minute cooldown passes, runs <code>dn consolidate --quiet --scope project</code> and generates/auto-processes proposals according to <code>llmMode</code> (default <code>autoApply=true</code>; disable with <code>dn config set autoApply false</code>).</li>
               <li><strong>Session digest</strong>: keeps one rolling <code>episode</code> per session and updates it via <code>supersede</code> when content changes, so session records never pile up.</li>
             </ul>
             <div class="env-chips" aria-label="Plugin environment variables">
@@ -575,7 +575,7 @@ dn mcp-config                              <span class="c-comment"># OpenCode V2
               <p>These are deliberate trade-offs in the current version. Stating them plainly is more useful than overselling.</p>
             </div>
             <div class="boundary-grid">
-              <div><strong>Auto-capture is conservative</strong><p>Only sentences with explicit persistence cues are captured; implicit agreements are not inferred. Use <code>dn add</code> / MCP for precise writes, or configure an LLM so consolidation proposes changes for review.</p></div>
+              <div><strong>Auto-capture is conservative</strong><p>Only sentences with explicit persistence cues are captured; implicit agreements are not inferred. Use <code>dn add</code> / MCP for precise writes, or configure an LLM so consolidation can generate and auto-process proposals (only exceptions wait for review).</p></div>
               <div><strong>Keyword search, not a vector store</strong><p>Local FTS5 plus keyword / recency / importance scoring; auto-recall uses English terms and Chinese 2/3-grams. No cross-lingual semantic or vector search—only Chinese and English are specifically supported.</p></div>
               <div><strong>Built for personal / single-repo scale</strong><p><code>/api/records</code> returns 200 records by default (max 500); real-time Canvas rendering slows down with very large stores. Data beyond the list cap relies on search or filters.</p></div>
               <div><strong>Scheduling and platform limits</strong><p><code>dn scheduler install</code> currently supports macOS launchd only; on other platforms run <code>dn consolidate --all --if-idle --quiet</code> from cron.</p></div>

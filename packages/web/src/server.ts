@@ -22,6 +22,7 @@ import {
   storeFor,
   writeConfig,
   type MemoryRecord,
+  type NebulaConfig,
   type NebulaWorkspace,
   type Store,
 } from '@dao-nebula/core';
@@ -193,11 +194,20 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
 
   if (method === 'POST' && p === '/api/settings') {
     const body = await readBody(req);
-    const llmMode = String(body.llmMode ?? '');
-    if (llmMode !== 'agent' && llmMode !== 'env') {
-      throw new Error('llmMode 只支持 agent（自动读取当前 Agent 模型）或 env（环境变量）');
+    const patch: Partial<NebulaConfig> = {};
+    if (body.llmMode !== undefined) {
+      const llmMode = String(body.llmMode);
+      if (llmMode !== 'agent' && llmMode !== 'env') {
+        throw new Error('llmMode 只支持 agent（自动读取当前 Agent 模型）或 env（环境变量）');
+      }
+      patch.llmMode = llmMode;
     }
-    const config = writeConfig({ llmMode });
+    if (body.autoApply !== undefined) {
+      if (typeof body.autoApply !== 'boolean') throw new Error('autoApply 只支持 true 或 false');
+      patch.autoApply = body.autoApply;
+    }
+    if (Object.keys(patch).length === 0) throw new Error('缺少可保存的设置项（llmMode / autoApply）');
+    const config = writeConfig(patch);
     ctx.ws = openWorkspace(ctx.ws.cwd);
     json(res, 200, { ok: true, config, llm: describeLlmConfig(config.llmMode) });
     return true;

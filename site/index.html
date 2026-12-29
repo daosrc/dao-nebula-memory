@@ -188,8 +188,8 @@
             </article>
             <article class="feature-card glass">
               <div class="feature-icon amber">◎</div>
-              <h3>整合只提议，人在环上</h3>
-              <p>TTL 过期归档是确定性动作；启发式去重与 LLM 输出只生成待审提案。批准后才应用并写入 journal，不会静默改写长期事实。</p>
+              <h3>安全自动处理，例外才人审</h3>
+              <p>TTL 过期归档、启发式去重与收件箱整理自动完成；默认按置信度阈值自动应用低风险提案并清理重复、失效、超期提案，应用与拒绝都写 journal。只有置顶、私密、最高重要度、低置信度项留在待审核。</p>
               <div class="feature-tags"><span>merge / supersede</span><span>add / archive</span></div>
             </article>
             <article class="feature-card glass">
@@ -214,7 +214,7 @@
           <div class="section-head">
             <span class="kicker">03 · HOW IT WORKS</span>
             <h2>从一次会话，到下一次行动</h2>
-            <p>捕获、存储、召回、整理形成闭环。每一步都比较保守：先脱敏、有命中才注入、自动整理只提议。</p>
+            <p>捕获、存储、召回、整理形成闭环。每一步都比较保守：先脱敏、有命中才注入、自动整理只自动应用高置信低风险项。</p>
           </div>
           <ol class="workflow-grid">
             <li class="workflow-step glass">
@@ -238,7 +238,7 @@
             <li class="workflow-step glass">
               <div class="step-head"><span class="step-num">04</span><span class="step-icon amber">✦</span></div>
               <h3>整理</h3>
-              <p>过期归档、收件箱总结、启发式去重、可选 LLM 提案与画像刷新都在 <code>consolidate</code>。提案进入待审核，批准后才改变事实。</p>
+              <p>过期归档、收件箱总结、启发式去重、可选 LLM 提案、安全自动应用与画像刷新都在 <code>consolidate</code>。低风险高置信项自动生效，例外提案进入待审核。</p>
               <code class="step-code">dn consolidate</code>
             </li>
           </ol>
@@ -255,7 +255,7 @@
             <ul class="check-list">
               <li><strong>自动捕获</strong>：只识别带显式持久线索的句子（记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided…），跳过问句、<code>/</code> 命令、代码块与普通任务指令。</li>
               <li><strong>自动召回</strong>：每次 prompt 本地打分；无命中时零注入；排除本会话已注入过的 id；兼容中英文混合 prompt。</li>
-              <li><strong>自动整理</strong>：捕获发生变化且冷却 5 分钟后，才运行 <code>dn consolidate --quiet --scope project</code>，并按 <code>llmMode</code> 生成待审提案。</li>
+              <li><strong>自动整理</strong>：捕获发生变化且冷却 5 分钟后，才运行 <code>dn consolidate --quiet --scope project</code>，并按 <code>llmMode</code> 生成并自动处理提案（默认 <code>autoApply=true</code>，可用 <code>dn config set autoApply false</code> 关闭）。</li>
               <li><strong>会话摘要</strong>：每个会话固定维护一条滚动 <code>episode</code>，内容变化时通过 <code>supersede</code> 更新，避免会话记录无限堆积。</li>
             </ul>
             <div class="env-chips" aria-label="插件环境变量">
@@ -405,7 +405,7 @@ dn recall "之前登录态用什么方案" --json</code></pre>
                 <div class="dash-tile">
                   <span class="tile-icon amber">◎</span>
                   <strong>待审核</strong>
-                  <p>提案与低置信记录，一键批准</p>
+                  <p>例外提案与低置信记录，一键批准</p>
                 </div>
                 <div class="dash-tile">
                   <span class="tile-icon pink">≋</span>
@@ -575,7 +575,7 @@ dn mcp-config                              <span class="c-comment"># OpenCode V2
               <p>这些是当前版本有意做出的取舍，写清楚比夸大更有用。</p>
             </div>
             <div class="boundary-grid">
-              <div><strong>自动捕获是保守规则</strong><p>只捕获带显式持久线索的语句，不理解隐含约定。需要精确写入时用 <code>dn add</code> / MCP，或配置 LLM 让整合生成待审提案。</p></div>
+              <div><strong>自动捕获是保守规则</strong><p>只捕获带显式持久线索的语句，不理解隐含约定。需要精确写入时用 <code>dn add</code> / MCP，或配置 LLM 让整合生成并自动处理提案（例外才进入待审核）。</p></div>
               <div><strong>关键词检索，不是向量库</strong><p>本地 FTS5 + 关键词/时近/重要度打分；自动召回用英文词 + 中文 2/3-gram。不做跨词语义/向量检索，仅专门支持中英文。</p></div>
               <div><strong>面向个人 / 单仓库规模</strong><p><code>/api/records</code> 默认 200 条、上限 500 条；Canvas 实时渲染在记录量很大时帧率会下降。超出列表上限的数据依赖搜索或筛选。</p></div>
               <div><strong>调度与平台限制</strong><p><code>dn scheduler install</code> 目前仅支持 macOS launchd；其他平台用 cron 定时运行 <code>dn consolidate --all --if-idle --quiet</code>。</p></div>

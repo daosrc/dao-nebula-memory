@@ -16,7 +16,14 @@ export interface StoreConsolidationReport {
   skippedReason?: string;
   expired: string[];
   inboxProcessed: number;
+  /** 本次新生成的提案/待审记录 id。 */
   proposed: string[];
+  /** 自动应用的提案 id（安全且置信度达标）。 */
+  autoApplied: string[];
+  /** 自动清理的提案 id（重复、失效、超过 TTL）。 */
+  autoRejected: string[];
+  /** 整理结束后仍留在待审核队列的提案数量。 */
+  pendingProposals: number;
   profileUpdated: boolean;
 }
 
@@ -28,6 +35,7 @@ export interface ConsolidationReport {
   llmSource: 'agent' | 'env' | null;
   llmModel: string | null;
   llmReason?: string;
+  autoApply: boolean;
   stores: StoreConsolidationReport[];
   errors: string[];
 }
@@ -105,8 +113,199 @@ function signatureOf(p: { type: string; payload: Record<string, unknown> }): str
   return createHash('sha1').update(JSON.stringify({ type: p.type, payload: p.payload })).digest('hex');
 }
 
+function charBigrams(s: string): Set<string> {
+  const chars = [...s];
+  const out = new Set<string>();
+  if (chars.length < 2) {
+    if (chars[0]) out.add(chars[0]);
+    return out;
+  }
+  for (let i = 0; i < chars.length - 1; i++) out.add(chars[i]! + chars[i + 1]!);
+  return out;
+}
+
+function similarity(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.length < 4 || b.length < 4) return 0;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (shorter.length >= 8 && longer.includes(shorter) && shorter.length / longer.length >= 0.8) return 0.92;
+  const A = charBigrams(a);
+  const B = charBigrams(b);
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter++;
+  const union = A.size + B.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+function findDuplicateActive(
+  store: Store,
+  title: string,
+  body: string,
+  excludeId?: string,
+): MemoryRecord | null {
+  const nt = normalizeTitle(title);
+  const nb = normalizeBody(body);
+  for (const r of store.listRecords()) {
+    if (r.status !== 'active' || r.id === excludeId) continue;
+    const rt = normalizeTitle(r.title);
+    const rb = normalizeBody(r.body);
+    if (nt && rt === nt) return r;
+    if (nb && rb === nb) return r;
+    if (nb && rb.length >= 12 && similarity(nb, rb) >= 0.86) return r;
+    if (nt && nt.length >= 4 && rt.length >= 4 && similarity(nt, rt) >= 0.92) return r;
+  }
+  return null;
+}
+
+function safeGetRecord(store: Store, id: string): MemoryRecord | null {
+  try {
+    return store.getRecord(id);
+  } catch {
+    return null;
+  }
+}
+
+/** 提案保留天数；超时未处理的提案由 consolidate 自动清理。 */
+const PROPOSAL_TTL_DAYS = 14;
+/** 自动应用的最低置信度，按操作风险区分。 */
+const AUTO_APPLY_MIN_CONFIDENCE: Record<Proposal['type'], number> = {
+  merge: 0.7,
+  add: 0.75,
+  supersede: 0.75,
+  archive: 0.75,
+};
+
+type AutoDecision = { action: 'apply' | 'reject' | 'keep'; reason?: string };
+
+function proposalConfidence(p: Proposal): number {
+  if (typeof p.confidence === 'number' && Number.isFinite(p.confidence)) {
+    return Math.min(1, Math.max(0, p.confidence));
+  }
+  return p.origin === 'heuristic' ? 1 : 0.7;
+}
+
+function autoDecisionForProposal(store: Store, p: Proposal, now: Date): AutoDecision {
+  const created = new Date(p.created_at).getTime();
+  if (Number.isFinite(created) && now.getTime() - created > PROPOSAL_TTL_DAYS * 24 * 60 * 60_000) {
+    return { action: 'reject', reason: `提案超过 ${PROPOSAL_TTL_DAYS} 天未处理，自动过期` };
+  }
+  if (p.origin !== 'heuristic' && p.origin !== 'llm') {
+    return { action: 'keep', reason: '手动提案需人工确认' };
+  }
+  const payload = p.payload;
+  const confidence = proposalConfidence(p);
+
+  if (p.type === 'merge') {
+    const keepId = String(payload.keep ?? '');
+    const removeIds = Array.isArray(payload.remove) ? [...new Set(payload.remove.map(String))].filter((id) => id !== keepId) : [];
+    if (!keepId || removeIds.length === 0) return { action: 'reject', reason: '合并提案格式无效' };
+    const keep = safeGetRecord(store, keepId);
+    if (!keep || keep.status !== 'active') return { action: 'reject', reason: '合并目标已不是生效记忆' };
+    const remove = removeIds.map((id) => safeGetRecord(store, id));
+    if (remove.some((r) => !r || r.status !== 'active')) return { action: 'reject', reason: '待合并记录已失效' };
+    const records = remove as MemoryRecord[];
+    if (keep.sensitivity === 'private' || records.some((r) => r.sensitivity === 'private')) {
+      return { action: 'keep', reason: '涉及私密记忆，需人工确认' };
+    }
+    if (records.some((r) => r.pinned)) return { action: 'keep', reason: '待合并记录已置顶，需人工确认' };
+    if (confidence < AUTO_APPLY_MIN_CONFIDENCE.merge) return { action: 'keep', reason: '置信度低于自动应用阈值' };
+    return { action: 'apply' };
+  }
+
+  if (p.type === 'archive') {
+    const rec = safeGetRecord(store, String(payload.id ?? ''));
+    if (!rec || rec.status !== 'active') return { action: 'reject', reason: '归档目标已不是生效记忆' };
+    if (rec.sensitivity === 'private') return { action: 'keep', reason: '涉及私密记忆，需人工确认' };
+    if (rec.pinned || rec.importance >= 5) return { action: 'keep', reason: '置顶或最高重要度记忆需人工确认' };
+    if (confidence < AUTO_APPLY_MIN_CONFIDENCE.archive) return { action: 'keep', reason: '置信度低于自动应用阈值' };
+    return { action: 'apply' };
+  }
+
+  if (p.type === 'supersede') {
+    const old = safeGetRecord(store, String(payload.old ?? ''));
+    if (!old || old.status !== 'active') return { action: 'reject', reason: '被替代记录已不是生效记忆' };
+    if (old.sensitivity === 'private') return { action: 'keep', reason: '涉及私密记忆，需人工确认' };
+    if (old.pinned || old.importance >= 5) return { action: 'keep', reason: '置顶或最高重要度记忆需人工确认' };
+    const title = String(payload.title ?? '').trim();
+    const body = String(payload.body ?? '').trim();
+    if (!title || !body) return { action: 'reject', reason: '替代提案内容为空' };
+    if (normalizeTitle(title) === normalizeTitle(old.title) && normalizeBody(body) === normalizeBody(old.body)) {
+      return { action: 'reject', reason: '新内容与旧记录相同' };
+    }
+    if (findDuplicateActive(store, title, body, old.id)) return { action: 'reject', reason: '新内容与现有生效记忆重复' };
+    if (confidence < AUTO_APPLY_MIN_CONFIDENCE.supersede) return { action: 'keep', reason: '置信度低于自动应用阈值' };
+    return { action: 'apply' };
+  }
+
+  if (p.type === 'add') {
+    const title = String(payload.title ?? '').trim();
+    const body = String(payload.body ?? '').trim();
+    if (!title || !body) return { action: 'reject', reason: '新增提案内容为空' };
+    const dup = findDuplicateActive(store, title, body);
+    if (dup) return { action: 'reject', reason: `与现有生效记忆重复（${dup.id}）` };
+    if (confidence < AUTO_APPLY_MIN_CONFIDENCE.add) return { action: 'keep', reason: '置信度低于自动应用阈值' };
+    return { action: 'apply' };
+  }
+
+  return { action: 'reject', reason: `未知提案类型：${String(p.type)}` };
+}
+
+interface ProcessProposalsResult {
+  applied: string[];
+  rejected: string[];
+  errors: string[];
+}
+
+/**
+ * 清理重复/失效/过期提案，并在 autoApply=true 时自动应用低风险且置信度达标的提案。
+ * 置顶、私密、最高重要度目标或低置信度提案会保留在待审核队列，超过 TTL 后自动过期。
+ */
+function processProposals(
+  store: Store,
+  opts: { autoApply: boolean; now: Date; actor: string },
+): ProcessProposalsResult {
+  const result: ProcessProposalsResult = { applied: [], rejected: [], errors: [] };
+  // listProposals 新的在前；按创建时间从旧到新处理，重复提案保留最早一条。
+  const proposals = [...store.listProposals()].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id.localeCompare(b.id)));
+  const seen = new Set<string>();
+  for (const p of proposals) {
+    const sig = signatureOf({ type: p.type, payload: p.payload });
+    if (seen.has(sig)) {
+      rejectProposal(store, p.id, { actor: opts.actor, reason: '重复提案自动清理' });
+      result.rejected.push(p.id);
+      continue;
+    }
+    seen.add(sig);
+    const decision = autoDecisionForProposal(store, p, opts.now);
+    if (decision.action === 'reject') {
+      rejectProposal(store, p.id, { actor: opts.actor, reason: decision.reason ?? '自动清理' });
+      result.rejected.push(p.id);
+      continue;
+    }
+    if (decision.action === 'apply' && opts.autoApply) {
+      try {
+        applyProposal(store, p.id, { actor: opts.actor, now: opts.now });
+        result.applied.push(p.id);
+      } catch (err) {
+        result.errors.push(`${store.name}: 自动应用提案 ${p.id} 失败：${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+  return result;
+}
+
+function activeCacheKey(store: Store): string {
+  const active = store.listRecords().filter((r) => r.status === 'active' && r.sensitivity !== 'private');
+  return createHash('sha1')
+    .update(active.map((r) => `${r.id}:${r.updated_at}`).sort().join('\n'))
+    .digest('hex');
+}
+
 function findHeuristicDuplicates(store: Store): { keep: string; remove: string[]; reason: string }[] {
-  const active = store.listRecords().filter((r) => r.status === 'active');
+  // 私密记录不参与启发式合并，避免自动审核反复产出只能人工确认或过期的提案。
+  const active = store.listRecords().filter((r) => r.status === 'active' && r.sensitivity !== 'private');
   const groups = new Map<string, MemoryRecord[]>();
   const push = (key: string, rec: MemoryRecord): void => {
     const arr = groups.get(key) ?? [];
@@ -126,7 +325,8 @@ function findHeuristicDuplicates(store: Store): { keep: string; remove: string[]
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       if (b.importance !== a.importance) return b.importance - a.importance;
       if (b.confidence !== a.confidence) return b.confidence - a.confidence;
-      return a.created_at < b.created_at ? 1 : -1;
+      if (a.created_at !== b.created_at) return a.created_at < b.created_at ? 1 : -1;
+      return a.id < b.id ? -1 : 1;
     });
     const keep = sorted[0]!;
     const remove = sorted.slice(1).filter((r) => !seenRemoved.has(r.id));
@@ -162,18 +362,28 @@ function asImportance(v: unknown, fallback = 3): number {
 function sanitizeProposals(raw: unknown, store: Store): Omit<Proposal, 'id' | 'schema' | 'created_at' | 'status'>[] {
   const obj = raw as { proposals?: unknown } | null;
   const list = Array.isArray(obj?.proposals) ? obj!.proposals : [];
-  const records = new Map(store.listRecords().map((r) => [r.id, r]));
+  // 与 LLM 输入保持一致：只有 active 且非私密的记录可被引用。
+  const records = new Map(
+    store
+      .listRecords()
+      .filter((r) => r.status === 'active' && r.sensitivity !== 'private')
+      .map((r) => [r.id, r]),
+  );
   const out: Omit<Proposal, 'id' | 'schema' | 'created_at' | 'status'>[] = [];
   for (const item of list.slice(0, 12)) {
     try {
       const it = item as Record<string, unknown>;
       const type = it.type;
       const reason = typeof it.reason === 'string' ? it.reason.slice(0, 300) : 'LLM 整合提案';
+      const confRaw = typeof it.confidence === 'number' ? it.confidence : Number(it.confidence);
+      const confidence = Number.isFinite(confRaw) ? Math.min(1, Math.max(0, confRaw)) : 0.7;
       if (type === 'merge') {
         const keep = String(it.keep ?? '');
-        const remove = Array.isArray(it.remove) ? it.remove.map(String).filter((x) => x !== keep) : [];
+        const remove = Array.isArray(it.remove)
+          ? [...new Set(it.remove.map(String).filter((x) => x !== keep))]
+          : [];
         if (!records.has(keep) || remove.length === 0 || !remove.every((id) => records.has(id))) continue;
-        out.push({ type, reason, origin: 'llm', payload: { keep, remove } });
+        out.push({ type, reason, origin: 'llm', confidence, payload: { keep, remove } });
       } else if (type === 'supersede') {
         const old = String(it.old ?? '');
         if (!records.has(old)) continue;
@@ -182,6 +392,7 @@ function sanitizeProposals(raw: unknown, store: Store): Omit<Proposal, 'id' | 's
           type,
           reason,
           origin: 'llm',
+          confidence,
           payload: {
             old,
             title: asString(it.title, 'title', 160),
@@ -197,6 +408,7 @@ function sanitizeProposals(raw: unknown, store: Store): Omit<Proposal, 'id' | 's
           type,
           reason,
           origin: 'llm',
+          confidence,
           payload: {
             title: asString(it.title, 'title', 160),
             body: asString(it.body, 'body'),
@@ -208,7 +420,7 @@ function sanitizeProposals(raw: unknown, store: Store): Omit<Proposal, 'id' | 's
       } else if (type === 'archive') {
         const id = String(it.id ?? '');
         if (!records.has(id)) continue;
-        out.push({ type, reason, origin: 'llm', payload: { id } });
+        out.push({ type, reason, origin: 'llm', confidence, payload: { id } });
       }
     } catch {
       // skip invalid proposal item
@@ -252,7 +464,7 @@ async function extractInboxWithLlm(cfg: LlmConfig, text: string): Promise<NewRec
 async function proposeFromLlm(cfg: LlmConfig, store: Store): Promise<Omit<Proposal, 'id' | 'schema' | 'created_at' | 'status'>[]> {
   const active = store.listRecords().filter((r) => r.status === 'active' && r.sensitivity !== 'private');
   if (active.length < 2) return [];
-  const pending = store.listProposals();
+  const pending = store.listProposals().slice(0, 12);
   const payload = {
     records: active.slice(0, 80).map((r) => ({
       id: r.id,
@@ -265,16 +477,30 @@ async function proposeFromLlm(cfg: LlmConfig, store: Store): Promise<Omit<Propos
       created_at: r.created_at,
       pinned: r.pinned,
     })),
-    pending: pending.map((p) => ({ type: p.type, reason: p.reason })),
+    pending: pending.map((p) => {
+      const pl = p.payload;
+      let detail = '';
+      if (p.type === 'merge') {
+        const remove = Array.isArray(pl.remove) ? pl.remove.map(String).join(',') : '';
+        detail = `keep=${String(pl.keep ?? '')} remove=${remove}`;
+      } else if (p.type === 'supersede' || p.type === 'add') {
+        detail = `${String(pl.title ?? '')}：${String(pl.body ?? '').slice(0, 160)}`;
+      } else if (p.type === 'archive') {
+        detail = `id=${String(pl.id ?? '')}`;
+      }
+      return { type: p.type, origin: p.origin, reason: p.reason, detail };
+    }),
   };
   const raw = await chatJson(cfg, {
     system:
       '你是 Dao Nebula Memory 的记忆整合器。输入是已去敏的记忆条目。找出重复、矛盾/过时、可提升的长期事实或流程，提出少量高价值提案。\n' +
-      '只输出 JSON：{"proposals":[{"type":"merge","keep":"id","remove":["id"],"reason":"..."},' +
-      '{"type":"supersede","old":"id","title":"...","body":"...","kind":"fact|decision|preference|constraint|pitfall|procedure","tags":[],"importance":3,"reason":"..."},' +
-      '{"type":"add","title":"...","body":"...","kind":"...","tags":[],"importance":3,"reason":"..."},' +
-      '{"type":"archive","id":"id","reason":"..."}]}\n' +
-      '规则：只能引用输入里的 id；最多 8 条；没有必要时返回空数组；不要输出密钥或敏感信息；body 要包含结论与依据。',
+      '只输出 JSON：{"proposals":[{"type":"merge","keep":"id","remove":["id"],"confidence":0.9,"reason":"..."},' +
+      '{"type":"supersede","old":"id","title":"...","body":"...","kind":"fact|decision|preference|constraint|pitfall|procedure","tags":[],"importance":3,"confidence":0.9,"reason":"..."},' +
+      '{"type":"add","title":"...","body":"...","kind":"...","tags":[],"importance":3,"confidence":0.9,"reason":"..."},' +
+      '{"type":"archive","id":"id","confidence":0.9,"reason":"..."}]}\n' +
+      '规则：只能引用输入 records 里的 active id；最多 8 条；没有必要时返回空数组；confidence 为 0-1，表示你对该操作正确的把握，不确定就给出低值。\n' +
+      'pending 中列出的是尚未处理的提案，不要重复提出相同或近似的提案。\n' +
+      '不要提出关于整合过程、LLM 配置/可用性、用户情绪或对话过程本身的元记忆；add/supersede 只保留对未来有复用价值的事实、决策、偏好、约束、流程或坑，body 包含结论与依据。不要输出密钥或敏感信息。',
     user: JSON.stringify(payload),
     maxTokens: 1400,
   });
@@ -283,7 +509,9 @@ async function proposeFromLlm(cfg: LlmConfig, store: Store): Promise<Omit<Propos
 
 export interface ConsolidateOptions {
   stores?: Store[];
-  apply?: boolean; // accepted for CLI compatibility; LLM proposals always require review
+  apply?: boolean; // accepted for CLI compatibility; safe proposals are auto-applied according to autoApply/confidence
+  /** 覆盖配置里的 autoApply；false 时只清理重复/失效/过期提案。 */
+  autoApply?: boolean;
   ifIdle?: boolean;
   useLlm?: boolean;
   actor?: string;
@@ -296,6 +524,8 @@ export async function consolidate(ws: NebulaWorkspace, opts: ConsolidateOptions 
   const stores = opts.stores ?? readStores(ws, 'all');
   const resolved = resolveLlm();
   const cfg = opts.useLlm === false ? null : resolved.config;
+  const autoApply = opts.autoApply ?? ws.config.autoApply ?? true;
+  const actor = opts.actor ?? 'consolidate';
   const report: ConsolidationReport = {
     ran: false,
     at: now.toISOString(),
@@ -304,6 +534,7 @@ export async function consolidate(ws: NebulaWorkspace, opts: ConsolidateOptions 
     llmSource: cfg ? resolved.info.source : null,
     llmModel: cfg ? (resolved.info.model ?? null) : null,
     ...(opts.useLlm !== false && !cfg && resolved.info.reason ? { llmReason: resolved.info.reason } : {}),
+    autoApply,
     stores: [],
     errors: [],
   };
@@ -316,6 +547,9 @@ export async function consolidate(ws: NebulaWorkspace, opts: ConsolidateOptions 
       expired: [],
       inboxProcessed: 0,
       proposed: [],
+      autoApplied: [],
+      autoRejected: [],
+      pendingProposals: 0,
       profileUpdated: false,
     };
     report.stores.push(sr);
@@ -334,6 +568,12 @@ export async function consolidate(ws: NebulaWorkspace, opts: ConsolidateOptions 
     }
     sr.ran = true;
     report.ran = true;
+
+    const absorb = (res: ProcessProposalsResult): void => {
+      sr.autoApplied.push(...res.applied);
+      sr.autoRejected.push(...res.rejected);
+      report.errors.push(...res.errors);
+    };
 
     // 1. Structural: expire records whose TTL passed.
     for (const r of store.listRecords()) {
@@ -408,39 +648,52 @@ export async function consolidate(ws: NebulaWorkspace, opts: ConsolidateOptions 
       }
     }
 
-    // 3. Heuristic duplicate proposals, skipping duplicates already queued.
-    const existing = store.listProposals();
-    const existingSigs = new Set(existing.map((p) => signatureOf({ type: p.type, payload: p.payload })));
+    // 3. Clean up / auto-apply proposals that were already queued before this run.
+    absorb(processProposals(store, { autoApply, now, actor }));
+
+    // 4. Heuristic duplicate proposals; auto-applied or queued per autoApply.
+    const existingSigs = new Set(
+      store.listProposals().map((p) => signatureOf({ type: p.type, payload: p.payload })),
+    );
     for (const dup of findHeuristicDuplicates(store)) {
       const payload = { keep: dup.keep, remove: dup.remove };
-      if (existingSigs.has(signatureOf({ type: 'merge', payload }))) continue;
-      const p = store.createProposal({ type: 'merge', reason: dup.reason, origin: 'heuristic', payload });
+      const sig = signatureOf({ type: 'merge', payload });
+      if (existingSigs.has(sig)) continue;
+      const p = store.createProposal({ type: 'merge', reason: dup.reason, origin: 'heuristic', confidence: 1, payload });
+      existingSigs.add(sig);
       sr.proposed.push(p.id);
     }
+    absorb(processProposals(store, { autoApply, now, actor }));
 
-    // 4. LLM proposals (only when the active record set changed since last LLM run).
+    // 5. LLM proposals (only when the active record set changed since last LLM run).
     if (cfg) {
-      const active = store.listRecords().filter((r) => r.status === 'active' && r.sensitivity !== 'private');
-      const key = createHash('sha1')
-        .update(active.map((r) => `${r.id}:${r.updated_at}`).sort().join('\n'))
-        .digest('hex');
+      const key = activeCacheKey(store);
       const force = process.env.DAO_NEBULA_LLM_FORCE === '1';
       if (force || store.readCache('llm-consolidate') !== key) {
         try {
           const props = await proposeFromLlm(cfg, store);
+          const currentSigs = new Set(
+            store.listProposals().map((p) => signatureOf({ type: p.type, payload: p.payload })),
+          );
           for (const p of props) {
-            if (existingSigs.has(signatureOf({ type: p.type, payload: p.payload }))) continue;
+            const sig = signatureOf({ type: p.type, payload: p.payload });
+            if (currentSigs.has(sig)) continue;
             const created = store.createProposal(p);
+            currentSigs.add(sig);
             sr.proposed.push(created.id);
           }
-          store.writeCache('llm-consolidate', key);
+          // Apply/cleanup newly generated proposals, then cache against the resulting active set
+          // so auto-applied changes do not immediately trigger another LLM call.
+          absorb(processProposals(store, { autoApply, now, actor }));
+          store.writeCache('llm-consolidate', activeCacheKey(store));
         } catch (err) {
           report.errors.push(`${store.name}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
     }
 
-    // 5. Profile + index are derived; refresh unconditionally.
+    // 6. Profile + index are derived; refresh unconditionally.
+    sr.pendingProposals = store.listProposals().length;
     sr.profileUpdated = updateProfile(store, now);
     refreshIndex(store);
     store.touch();

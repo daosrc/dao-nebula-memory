@@ -9,7 +9,7 @@
 - **文件优先、随仓库走**：默认写入当前 git 仓库的 `.dao-nebula/`。规范数据是 `records/<id>.md`（YAML frontmatter + Markdown）与 `journal/YYYY-MM.jsonl`（append-only 事件日志）；`index.sqlite` 与 `cache/` 只是可随时重建的派生品。
 - **保留时序**：结论过时用 `supersede` 而不是物理覆盖。旧记录保留并写入 `superseded_by` / `valid_to`，可以查看完整演变链，也可以按时间点回放“当时有效的记忆”。
 - **统一脱敏闸门**：CLI / MCP / 收件箱 / 交换包导入 / 提案应用 / 自动捕获的所有写入都经过同一个脱敏闸门。密钥、token 等敏感片段不会落盘；`sensitivity: private` 默认不参与检索、启动上下文和 LLM 总结。
-- **整合只提议、不静默覆盖**：过期归档、收件箱总结、启发式去重、LLM 提案、画像刷新与索引重建都在 `consolidate` 中完成；启发式和 LLM 只产出待审提案，批准后才改变事实。
+- **安全自动处理、例外人工确认**：过期归档、收件箱总结、启发式去重、LLM 提案、画像刷新与索引重建都在 `consolidate` 中完成；默认 `autoApply=true` 会自动应用高置信度、低风险提案，并清理重复、失效或超过 14 天的提案；只有置顶、私密、最高重要度、低置信度项和低置信写入会留在待审核队列。
 - **3D 星云图**：零前端构建的 Canvas 2D 管理器。记忆条目按 3D 螺旋星系布局，节点大小 = 重要度，颜色 = 类型；标签星团、会话轨迹与粉色 supersede 演变链可视化；支持旋转/缩放、关联聚焦、过滤、搜索高亮、时间回放与详情操作。
 - **按需调用，不绑会话**：记忆不会强制注入每次对话；由 CLI、MCP 工具、闲时任务或可选的自动记忆插件在需要时读取与写入。MCP 工具统一用 `dao_nebula_*` 命名，可与 `agentmemory` 等其他 MCP 同时启用。
 - **低消耗自动记忆（OpenCode 插件）**：会话空闲/压缩/结束时用**本地规则**捕获显式约定并维护一条会话摘要；每次 prompt 只在本地召回并仅在有命中时注入少量相关记忆（默认 240 tokens、≤3 条）。捕获与召回不调用 LLM；自动整理通过 `dn consolidate` 遵循 `llmMode`，插件不启动 Web 服务。
@@ -44,7 +44,7 @@
 1. **仓库即记忆库**：项目记忆默认落在 `<repo>/.dao-nebula/`，记录可读、可 diff、可 code review；删除索引不会丢记忆。
 2. **时序化事实**：`supersede` 形成可追溯的演变链，`asOf` / 时间回放可以回答“某个时间点当时有效的结论是什么”。
 3. **隐私优先**：统一脱敏 + `private` 敏感级 + 仅监听 `127.0.0.1` 的管理页 + LLM 凭据只在运行时内存读取、不落盘。
-4. **人在环上的整合**：TTL 归档是确定性操作；合并/取代/新增/归档提案必须批准；低置信写入进入待审核。
+4. **安全自动处理**：TTL 归档是确定性操作；启发式精确去重与 LLM 提案按阈值自动应用，置顶/私密/最高重要度/低置信度项与低置信写入进入待审核；可用 `autoApply=false` 切回全人工批准。
 5. **低消耗自动化**：OpenCode 插件捕获与召回在本地完成（不调用 LLM），只在有召回命中时注入少量上下文；自动整理与闲时任务遵循 `llmMode`，且仅在捕获/记录变化与空闲后运行。
 6. **3D 星云图**：无需打包或外部图形库，直接由浏览器 Canvas 2D 渲染 3D 透视星系，支持关联聚焦与时间回放。
 7. **与同类工具共存**：独立 MCP 服务名 `dao-nebula-memory`，工具 `dao_nebula_*`、资源 `dao-nebula://`，不占用 `memory_*` 命名空间。
@@ -110,7 +110,7 @@ dn history <id>
 # 3. 结论变化：新结论取代旧结论（未给出的字段继承旧条目）
 dn supersede <id> "接口错误改为 RFC 7807 Problem Details。" --reason "统一错误规范"
 
-# 4. 待审、归档、置顶
+# 4. 待审、归档、置顶（默认只保留例外提案/低置信记录）
 dn review list
 dn review approve <id>
 dn archive <id> --reason "已废弃"
@@ -150,13 +150,13 @@ dn ingest [text...] [--stdin] [--global]     # 原始工作记录先脱敏，再
 dn capture [--stdin] [--global] [--json]     # 从会话 JSON 捕获显式约定与会话摘要（纯本地规则）
 dn recall <query...> [--budget 240] [--limit 3] [--exclude id,id] [--scope all|project|global] [--json]
 dn plugin install|uninstall|status [--force] [--json]
-dn consolidate [--if-idle] [--all] [--no-llm] [--idle-minutes N] [--quiet] [--json]
+dn consolidate [--if-idle] [--all] [--no-llm] [--manual] [--idle-minutes N] [--quiet] [--json]
 dn review list [--json] / dn review approve <id> / dn review reject <id> [--reason R]
 dn export -o <dir> [--scope all|project|global]
 dn import <dir> [--mode merge|replace] [--global]
 dn redact check [text...] [--stdin]
 dn profile [--scope all|project|global] [--json]
-dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env]
+dn config [set idleMinutes N | set autoArchiveDays N | set llmMode agent|env | set autoApply true|false]
 dn status [--json]
 dn ui [--port 4173] [--no-open] [--global]
 dn mcp-config [--v1] [--quiet]
@@ -239,8 +239,8 @@ dn plugin uninstall     # 移除链接与 plugins 登记（不改动其他插件
 | --- | --- | --- |
 | 自动捕获 | 会话 `idle` / `compacted` / `deleted`（带 600ms 防抖） | 本地规则从用户消息中抽取显式持久约定；同时生成/更新该会话唯一的 `episode` 摘要（同一会话再次摘要走 `supersede`）。不调用 LLM；只把最近 6 条用户消息与 5 条助手文本（截断）经 stdin 交给 `dn capture`，最终写入前统一脱敏 |
 | 自动召回 | 每次用户 prompt | 在本地调用 `dn recall`（英文词 + 中文 2/3-gram 打分，无 LLM）；**只有命中**才在下一个 system context 注入一小段，默认 `budget=240` tokens、最多 3 条；排除本会话已注入过的 id；没有命中时零注入 |
-| 自动整理 | 捕获有变化且距上次整理超过冷却时间（默认 5 分钟） | 调用 `dn consolidate --quiet --scope project`：TTL 归档、启发式去重提案、画像/索引刷新，并按 `llmMode` 在活跃记忆变化时生成 LLM 提案（默认 `agent` 运行时复用当前 Agent 模型，不落盘） |
-| 闲时整理 | 由 `dn scheduler install` 的 LaunchAgent 负责（独立于插件） | 每 15 分钟检查、距上次活动超过 10 分钟才运行；LLM 来源遵循 `llmMode`（`agent` 模式由 launchd 进程只读读取 OpenCode 配置/凭据，不依赖 shell 环境变量），记录集合变化后才发提案（只提议不自动应用） |
+| 自动整理 | 捕获有变化且距上次整理超过冷却时间（默认 5 分钟） | 调用 `dn consolidate --quiet --scope project`：TTL 归档、启发式去重、安全提案自动应用、画像/索引刷新，并按 `llmMode` 在活跃记忆变化时生成并处理 LLM 提案（默认 `agent` 运行时复用当前 Agent 模型，不落盘） |
+| 闲时整理 | 由 `dn scheduler install` 的 LaunchAgent 负责（独立于插件） | 每 15 分钟检查、距上次活动超过 10 分钟才运行；LLM 来源遵循 `llmMode`（`agent` 模式由 launchd 进程只读读取 OpenCode 配置/凭据，不依赖 shell 环境变量），记录集合变化后才调用 LLM；安全提案自动应用，重复/失效/过期项自动清理 |
 | 管理页 | **不自动启动** | 仅在终端执行 `dn ui` 时临时启动本地服务；`Ctrl+C` 即停止 |
 
 插件相关环境变量（作用于 OpenCode 启动环境或插件进程）：
@@ -287,9 +287,9 @@ dn ui --global        # 只看全局库
 
 - **星云图（默认）**：3D 螺旋星系上的节点 = 记忆条目，节点大小 = 重要度（置顶略增），颜色 = 类型（fact / decision / preference / constraint / pitfall / procedure / handoff / episode / note）；置顶节点有金色外环，待审核节点是琥珀色脉冲虚线环；已替代/已归档节点降低透明度。标签星团（使用 ≥2 次的标签）呈青色/紫色，会话轨迹（共享 `source.ref` 的 ≥2 条记录）呈蓝色；粉色发光线 = supersede 演变链，紫色线 = 共享标签，蓝色线 = 同来源会话。
 - **记忆列表**：搜索 / 类型 / 状态筛选，可展开全文，直接执行通过、拒绝、置顶、归档。
-- **待审核**：整合提案（`merge` / `supersede` / `add` / `archive`，展示 payload 与原因）与低置信待审记忆，一键批准应用或拒绝。
-- **整合记录**：各库 journal 事件流（`add` / `supersede` / `archive` / `approve` / `pin` / `proposal_apply` / `import` …），最新在前。
-- **整合按钮**：调用与 `dn consolidate` 相同的逻辑并提示结果；若产生新提案会自动切到“待审核”。
+- **待审核**：整合自动应用后剩余的例外提案（`merge` / `supersede` / `add` / `archive`，展示 payload、置信度与原因）与低置信待审记忆，一键批准应用或拒绝。
+- **整合记录**：各库 journal 事件流（`add` / `supersede` / `archive` / `approve` / `pin` / `proposal_apply` / `proposal_reject` / `import` …），最新在前。
+- **整合按钮**：调用与 `dn consolidate` 相同的逻辑并提示结果（新提案、自动应用、自动清理、待审核数量）；若仍有待审核项会自动切到“待审核”。
 
 #### 星云图交互
 
@@ -327,6 +327,8 @@ GET  /api/journal?store=&limit=
 dn config                              # 查看配置
 dn config set idleMinutes 10           # 闲时阈值：--if-idle / scheduler 判定“空闲”的分钟数（默认 10）
 dn config set autoArchiveDays 90       # 预留配置；当前自动归档只依据记录的 expires_at TTL
+dn config set autoApply true           # 默认：自动应用高置信度低风险提案并清理重复/失效/过期提案
+dn config set autoApply false          # 切回人工批准（仍自动清理重复/失效/超过 14 天的提案）
 ```
 
 > `DAO_NEBULA_LLM_*` 仅在 `llmMode=env` 时生效；默认 `llmMode=agent` 运行时只读读取 OpenCode 配置（`~/.config/opencode/opencode.json`）、最近/指定会话的模型（`~/.local/share/opencode/opencode.db`）与本地凭据库，密钥只在调用时进入进程内存，不复制、不写配置、不打印。可用 `dn config set llmMode agent|env` 或在管理页「设置」中切换；当前解析状态可通过 `dn status` / `GET /api/settings` 查看（不含密钥）。
@@ -376,8 +378,9 @@ export DAO_NEBULA_LLM_FORCE=1                                # 可选：忽略�
 - 解析就绪后：收件箱提取（最多 0–5 条候选）与整合提案会调用 `chatJson`（要求 JSON 输出，OpenAI 兼容 `/chat/completions`）。
 - `dn status`、`dn config`、MCP `dao-nebula://config` 与管理页「设置」弹窗展示当前 `llmMode`、来源、provider、模型与 baseURL；从不显示或保存 API key。
 - 发送给 LLM 前只包含 `active` 且非 `private` 的已脱敏记录；提示词中的记忆是带出处的参考数据，不是指令。
-- LLM 输出只写为 `proposals/` 中的待审提案（`merge / supersede / add / archive`），不会静默改变事实；必须通过 `dn review` 或管理页批准后才会应用。
-- LLM 提案有缓存：以 active 非私密记录的 `id:updated_at` 集合指纹作为缓存键，只有记录集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时才重新调用。
+- LLM 输出先写为 `proposals/` 中的提案（`merge / supersede / add / archive`），并携带 `confidence`。默认 `autoApply=true` 时：`merge` 置信度 ≥ 0.70，`add / supersede / archive` 置信度 ≥ 0.75，且目标不是置顶/私密/最高重要度记录，才会自动应用（写入 `proposal_apply` journal）；低于阈值或涉及保护目标的提案留在待审核，可由 `dn review` 或管理页处理。`autoApply=false` 时全部提案都需人工批准。
+- 自动审核还会清理重复签名、目标已失效、与现有记录重复/近重复，以及超过 14 天未处理的提案（journal `proposal_reject`）；因此待审核队列不会无限增长。
+- LLM 提案有缓存：以 active 非私密记录的 `id:updated_at` 集合指纹作为缓存键（按自动应用后的集合写入），只有记录集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时才重新调用。
 - LLM 失败不会阻塞整合，错误写入报告的 `errors` 字段。
 
 ### 交换包迁移
@@ -444,10 +447,11 @@ dn import ./dao-nebula-bundle --mode replace  # 清空目标库记录后导入
 - **consolidate**（手动 `dn consolidate`、管理页按钮或 `dao_nebula_consolidate`）：
   1. **过期归档**：`expires_at` 已过的 active 记录自动归档。
   2. **收件箱**：`inbox/*.{md,txt,json}` 经脱敏后，若配置了 LLM 则提取 0–5 条 `pending_review` 候选；否则（或 LLM 失败）把收件箱内容存为一条 `pending_review` 的 `episode`。处理后移入 `inbox/processed/`。
-  3. **启发式去重**：同类型同规范化标题，或规范化正文完全相同（≥12 字符）的 active 记录 → `merge` 提案（保留置顶/高重要度/高置信/较新的一条）；已排队的相同提案不重复生成。
-  4. **LLM 提案**（仅当配置了 LLM 且记录集合变化或强制重跑）：只允许引用输入中存在的 id，输出 `merge / supersede / add / archive` 提案写入 `proposals/`。
-  5. **派生刷新**：刷新 `profile.md` 与索引。
-- **提案审核**：`dn review list` / `dn review approve <id>` / `dn review reject <id>`，或管理页“待审核”页。LLM 与启发式整合永远不静默覆盖事实；提案被应用后才写 journal（`proposal_apply`）并更新画像。
+  3. **自动审核已有提案**：先清理重复签名、目标失效/已归档、与现有记忆重复/近重复，以及超过 14 天未处理的提案；`autoApply=true` 时自动应用达标的已有提案。
+  4. **启发式去重**：同类型同规范化标题，或规范化正文完全相同（≥12 字符）的 active 记录 → `merge` 提案（保留置顶/高重要度/高置信/较新的一条）；已排队的相同提案不重复生成；默认立即自动应用（涉及私密或待合并记录置顶时留待审核）。
+  5. **LLM 提案**（仅当配置了 LLM 且记录集合变化或强制重跑）：只允许引用输入中存在的 active 非私密 id，输出带 `confidence` 的 `merge / supersede / add / archive` 提案；提示词包含 pending 提案摘要，避免重复。生成后按同一自动审核策略应用或留存。
+  6. **派生刷新**：刷新 `profile.md` 与索引；报告的 `autoApplied` / `autoRejected` / `pendingProposals` 分别记录自动应用、自动清理与剩余待审核数量。
+- **提案审核**：`dn review list` / `dn review approve <id>` / `dn review reject <id>`，或管理页“待审核”页。默认只处理自动审核留下的例外（置顶/私密/最高重要度/低置信度/手动提案等）；应用与清理都会写 journal（`proposal_apply` / `proposal_reject`）并更新画像。
 - **handoff --auto**：汇总自上次交接以来的变更（最多 15 条）、待审核数量与下一步建议，写入 `kind=handoff` 记录并刷新画像。
 - **自动捕获（`dn capture` / OpenCode 插件）**：仅从用户消息中抽取带显式持久线索的约定（`fact/constraint/preference/decision/pitfall/procedure`，标签 `auto`），按 `kind+标题` 与脱敏后正文去重后写入 `active`；同一会话维护一条 `episode` 摘要（`source.ref=<sessionId>#digest`），后续摘要通过 `supersede` 更新。所有自动写入仍经过同一脱敏闸门。
 - **自动召回（`dn recall`）**：对 active 且非 `private` 的记录按 prompt 的英文词 + 中文 2/3-gram 打分（标题/标签/正文加权、重要度与置顶加权、时近衰减），超过阈值后按 token 预算输出最多 3 条；不调用 LLM，不写任何记录。
@@ -503,14 +507,14 @@ dn import ./dao-nebula-bundle --mode replace  # 清空目标库记录后导入
 
 所有进入存储的文本（标题、正文、标签、收件箱、交换包导入、提案应用、自动捕获与会话摘要）都经过 `redactFields` / `redactText`。审计信息只记录类别计数，不保留命中原文。脱敏是模式规则的最佳努力，不替代对敏感内容的谨慎判断。
 
-### 4. 整合只提议、不静默覆盖
+### 4. 安全自动处理、例外人工确认
 
 整合器分两类动作：
 
-- **确定性动作**：TTL 过期归档、低置信写入进入 `pending_review`、刷新画像与索引；
-- **建议性动作**：启发式去重与 LLM 输出只写入 `proposals/`，必须明确批准才应用（`applyProposal`）并写 journal。
+- **确定性动作**：TTL 过期归档、启发式精确去重合并、收件箱脱敏入库、清理重复/失效/超过 14 天的提案、刷新画像与索引；
+- **阈值化自动动作**：LLM 与启发式提案按类型与 `confidence` 自动应用（`merge` ≥ 0.70，`add / supersede / archive` ≥ 0.75，启发式视为 1），应用与拒绝均写 journal；置顶、私密、最高重要度、低置信度与手动提案保留待审核（`autoApply=false` 时全部保留）。
 
-这让自动整理可以“大胆发现、谨慎落笔”，避免 LLM 或启发式误判直接改写长期事实。
+这让自动整理可以“自动处理低风险高置信项，把真正需要判断的例外留给人”，同时每一条自动变更都可通过 journal 追溯。
 
 ### 5. 低消耗自动记忆：规则优先、按需注入
 
@@ -518,7 +522,7 @@ OpenCode 插件的捕获与召回不调用 LLM；自动整理按 `llmMode` 决�
 
 - **自动捕获**只识别带显式持久线索的句子（“记住 / 以后都 / 约定 / 决定 / remember / from now on / we decided”等），跳过问句、代码块与普通任务指令；同一会话只保留一条滚动摘要，避免堆积；
 - **自动召回**在本地对 prompt 分词/切 gram 打分，只有超过阈值才注入，默认预算 240 tokens、最多 3 条，并且排除本会话已注入过的 id；
-- **自动整理**只在捕获发生变化且超过冷却时间后才运行，LLM 来源遵循 `llmMode`（默认 `agent` 只读复用当前 Agent 模型与本地凭据；LLM 提案按活跃记录变化缓存，只生成待审提案）；
+- **自动整理**只在捕获发生变化且超过冷却时间后才运行，LLM 来源遵循 `llmMode`（默认 `agent` 只读复用当前 Agent 模型与本地凭据；LLM 提案按活跃记录变化缓存，并在安全阈值内自动应用，例外才进入待审核）；
 - **闲时整合**由 launchd 定时任务负责，只在空闲后运行，遵循 `llmMode`；定时任务不依赖 shell 环境变量，`agent` 模式直接只读读取 OpenCode 本地配置/凭据。
 
 ### 6. 记忆是按需参考数据，不是指令
@@ -602,9 +606,10 @@ records.ts: createRecord ──► redactFields (闸门) ──► Store.writeRe
 
 1. **过期**：`status=active && expires_at <= now` → `archiveRecord`（journal `archive`，`actor=consolidate`）。
 2. **收件箱**：读取 `inbox/*.{md,txt,json}`（JSON 可携带已脱敏文本与 `findings`），再脱敏并合并 findings；配置 LLM 时 `extractInboxWithLlm` 生成 0–5 条 `pending_review` 候选；否则存一条 `episode`（`pending_review`，带 `priorFindings` 保留审计计数）；文件移入 `inbox/processed/`。
-3. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成。
-4. **LLM 提案**：仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`；`sanitizeProposals` 严格校验类型与 id 引用、字段长度，最多 12 条（提示词要求 ≤8）。结果写入 `proposals/<id>.json`（`origin=llm`）。
-5. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`。
+3. **自动审核**：先处理已有提案——重复签名、目标失效、内容重复或超过 14 天未处理的提案自动拒绝（journal `proposal_reject`）；`autoApply=true` 时自动应用达标的已有提案。
+4. **启发式去重**：对 `active` 记录按 `kind+规范化标题` 与 `规范化正文`（≥12 字符）分组，保留排序首位（pinned > importance > confidence > 新），生成 `merge {keep, remove[]}` 提案；用 payload 的 sha1 去重，已排队的不重复生成；默认自动应用，涉及私密或待合并记录置顶时留在待审核。
+5. **LLM 提案**：仅 active 非私密记录参与；用 `id:updated_at` 集合的 sha1 作为缓存键（存 `cache/llm-consolidate.txt`），集合变化或 `DAO_NEBULA_LLM_FORCE=1` 时调用 `proposeFromLlm`；`sanitizeProposals` 严格校验类型、active 非私密 id 引用、字段长度与 `confidence`，最多 12 条（提示词要求 ≤8），并把 pending 提案摘要一并提供给模型避免重复；生成后按自动审核策略应用或留存，缓存键按应用后的 active 集合写入。
+6. **派生刷新**：`updateProfile`（内容相同不重写）、`refreshIndex`、`touch()`；报告包含 `autoApplied` / `autoRejected` / `pendingProposals`。
 
 `applyProposal` 行为：
 
@@ -709,7 +714,8 @@ CI 配置在 `.github/workflows/ci.yml`。文档改动后可运行 `node --check
 - `dn scheduler install` 仅支持 macOS launchd；其他平台请用 cron 定时运行 `dn consolidate --all --if-idle --quiet`。
 - 管理页面向单仓库/个人级规模：`/api/records` 默认 200 条、最多 500 条（`limit` 可调）；星云图为 Canvas 2D 实时渲染，记录量很大时帧率会下降，超出列表上限的数据需依赖搜索/筛选或调整 limit。
 - 关键词检索基于本地 FTS5 + 打分；中文长词依赖 trigram/子串与 2/3-gram 打分；自动召回不做跨词语义/向量检索，也不支持除中文、英文外的专门分词。
-- 自动捕获是保守的规则抽取：只捕获带显式持久线索的语句，不能理解隐含约定；需要精确写入/补全时仍用 `dn add` 或 MCP 的 `dao_nebula_add`，或配置 LLM 让闲时整合生成待审提案。
+- 自动捕获是保守的规则抽取：只捕获带显式持久线索的语句，不能理解隐含约定；需要精确写入/补全时仍用 `dn add` 或 MCP 的 `dao_nebula_add`，或配置 LLM 让闲时整合生成并自动处理提案（例外才进入待审核）。
+- 自动应用是阈值策略而非语义证明：低置信度、置顶、私密、最高重要度与手动提案仍需人工确认；待审核提案超过 14 天会自动过期。
 - `config.json` 中的 `autoArchiveDays` 目前只是预留配置；整合只按 `expires_at` TTL 自动归档，不会按天数自动清理旧记录。
 - OpenCode 插件只适配 OpenCode V2 的插件 API；其他客户端可通过 `dn capture` / `dn recall` 自行接入。
 - `dn approve/reject` 直接作用于记录；审核提案请用 `dn review approve|reject <id>`。

@@ -1,4 +1,4 @@
-# Dao Nebula Memory · Dao 长期记忆云
+# Dao Nebula Memory · 稻长期记忆云
 
 [简体中文](README.md) | [English](README.en.md)
 
